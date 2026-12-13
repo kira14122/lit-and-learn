@@ -422,11 +422,12 @@ export const GradingPortal: React.FC<{
     showToast('Draft discarded.', 'success');
   };
 
+  // Clears ONLY the draft for the test that was just recorded. It used to clear
+  // all four, so marking First Test N/A (or saving any test) silently wiped the
+  // saved draft for a different test, e.g. the Final.
   const clearDraftAfterSubmit = () => {
     if (!selectedStudent) return;
-    ['First Test','Midterm','Third Test','Final Test'].forEach(a => {
-      localStorage.removeItem(makeDraftKey(selectedStudent.id, a));
-    });
+    localStorage.removeItem(makeDraftKey(selectedStudent.id, assessmentName));
     bumpDraft();
   };
 
