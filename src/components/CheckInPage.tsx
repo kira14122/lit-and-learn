@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getSupabaseClient } from '../supabaseClient';
-import { windowFor, isCheckInOpen, nowInNewYork, type ScheduleConfig, DEFAULT_SCHEDULE, normaliseSchedule } from './attendanceScoring';
+import { windowFor, isCheckInOpen, nowInNewYork, todayInNewYork, type ScheduleConfig, DEFAULT_SCHEDULE, normaliseSchedule } from './attendanceScoring';
 
 // Public, no-login attendance check-in. Students scan the QR on the
 // classroom screen, find their name in a list, and CONFIRM before their
@@ -146,11 +146,17 @@ export function CheckInPage() {
   const [toast, setToast] = useState('');
 
   const [clock, setClock] = useState<string>(nowInNewYork());
+  // The day this page was opened. A page left open overnight is refused, so
+  // the student has to scan today's code on the classroom screen.
+  const [openedOn] = useState<string>(todayInNewYork());
+  const [today, setToday] = useState<string>(todayInNewYork());
   useEffect(() => {
-    const t = setInterval(() => setClock(nowInNewYork()), 20000);
+    const t = setInterval(() => { setClock(nowInNewYork()); setToday(todayInNewYork()); }, 20000);
     return () => clearInterval(t);
   }, []);
   const open = isCheckInOpen(session, clock, schedule);
+  const staleDay = today !== openedOn;
+  const noCode = !params.t;
 
   const supabase = getSupabaseClient(); // no token -> anonymous/public
   const info = { title: CLASS_TITLE[classType], sub: classSub(classType, schedule) };
@@ -182,7 +188,9 @@ export function CheckInPage() {
 
     const { data: vmRow } = await supabase
       .from('attendance_settings').select('value').eq('key', 'visitor_mode').maybeSingle();
-    setVisitorMode(Boolean((vmRow?.value as any)?.enabled));
+    // Visitor mode lasts only for the day the teacher switched it on.
+    const vm = vmRow?.value as any;
+    setVisitorMode(Boolean(vm?.enabled) && vm?.date === todayInNewYork());
 
     setStudents((roster || []).map((r: any) => ({ id: r.id, name: r.name, section: r.section ?? 1 })));
     setDone(map);
@@ -215,8 +223,14 @@ export function CheckInPage() {
       .select('id').single();
     if (e1 || !created) { setNotice('Could not add you right now — please tell your teacher.'); setSaving(false); return; }
     const nowIso = new Date().toISOString();
-    await supabase.from('attendance_logs')
+    const { error: e2 } = await supabase.from('attendance_logs')
       .insert({ student_id: created.id, session, check_in: nowIso, token: params.t });
+    if (e2) {
+      // The code ran out (or the page is old): do not claim they are checked in.
+      setShowVisitor(false); setVConfirm(null); setSaving(false);
+      setNotice('That code is out of date — please scan the code on the screen again.');
+      return;
+    }
     setVDone({ name, at: toHM(nowIso) });
     setShowVisitor(false); setVConfirm(null); setVName(''); setVLevel(''); setVSection(''); setSaving(false);
     setToast(`Checked in as visitor, ${name.split(' ')[0]} — ${toHM(nowIso)}`);
@@ -263,7 +277,22 @@ export function CheckInPage() {
           <p style={s.sub}>{info.sub}</p>
         </header>
 
-        {!open ? (
+        {staleDay ? (
+          <div style={s.card}>
+            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Please scan again</p>
+            <p style={{ margin: 0, lineHeight: 1.6 }}>
+              This page is from an earlier day.<br />
+              Please scan the code on the classroom screen again.
+            </p>
+          </div>
+        ) : noCode ? (
+          <div style={s.card}>
+            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Scan the code to check in</p>
+            <p style={{ margin: 0, lineHeight: 1.6 }}>
+              Please scan the code on the classroom screen with your phone camera.
+            </p>
+          </div>
+        ) : !open ? (
           <div style={s.card}>
             <p style={{ fontSize: '1.15rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Check-in is closed</p>
             <p style={{ margin: 0, lineHeight: 1.6 }}>

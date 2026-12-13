@@ -4,6 +4,7 @@ import { getSupabaseClient } from '../supabaseClient';
 import {
   scoreSession, meetingDays, sessionsOf, rulesFor, type Mark,
   type ScheduleConfig, DEFAULT_SCHEDULE, normaliseSchedule,
+  testingActive, todayInNewYork,
 } from './attendanceScoring';
 
 // Attendance.
@@ -293,7 +294,6 @@ export function AttendancePortal() {
   useEffect(() => { try { localStorage.removeItem('ll_att_term'); } catch { /* ignore */ } }, []);
   useEffect(() => { remember('level', level); }, [level]);
   useEffect(() => { remember('blankout', blankTimeOut ? '1' : ''); }, [blankTimeOut]);
-  const [codeOn, setCodeOn] = useState(false);
   const [visitorMode, setVisitorMode] = useState(false);
   const [visitors, setVisitors] = useState<any[]>([]);
   // The school calendar: when the term runs, and every day the class is closed.
@@ -339,8 +339,6 @@ export function AttendancePortal() {
       .eq('log_date', date);
     const map: Record<string, Log> = {};
     (logRows || []).forEach((l: any) => { map[`${l.student_id}:${l.session}`] = l; });
-    const { data: secretRow } = await sb.from('attendance_settings').select('value').eq('key', 'checkin_secret').maybeSingle();
-    setCodeOn(Boolean((secretRow?.value as any)?.enabled));
 
     const { data: schedRow } = await sb.from('attendance_settings').select('value').eq('key', 'schedule').maybeSingle();
     const sc = normaliseSchedule(schedRow?.value);
@@ -373,7 +371,9 @@ export function AttendancePortal() {
     setExams(Array.isArray(exList) ? exList : []);
 
     const { data: vmRow } = await sb.from('attendance_settings').select('value').eq('key', 'visitor_mode').maybeSingle();
-    setVisitorMode(Boolean((vmRow?.value as any)?.enabled));
+    // Visitor mode lasts only for the day it was switched on.
+    const vm = vmRow?.value as any;
+    setVisitorMode(Boolean(vm?.enabled) && vm?.date === todayInNewYork());
 
     // Today's walk-in visitors for the class currently being viewed.
     const { data: vRows } = await sb.from('attendance_students')
@@ -630,7 +630,7 @@ export function AttendancePortal() {
   const toggleVisitorMode = async (on: boolean) => {
     const sb = await authed();
     const { error } = await sb.from('attendance_settings')
-      .upsert({ key: 'visitor_mode', value: { enabled: on }, updated_at: new Date().toISOString() });
+      .upsert({ key: 'visitor_mode', value: { enabled: on, date: todayInNewYork() }, updated_at: new Date().toISOString() });
     if (!error) setVisitorMode(on);
   };
   const removeVisitor = async (id: string) => {
@@ -683,13 +683,14 @@ export function AttendancePortal() {
     load(true);
   };
 
-  const toggleCode = async (on: boolean) => {
-    const sb = await authed();
-    const { data: row } = await sb.from('attendance_settings').select('value').eq('key', 'checkin_secret').maybeSingle();
-    const value = { ...((row?.value as any) || {}), enabled: on };
-    const { error } = await sb.from('attendance_settings').upsert({ key: 'checkin_secret', value, updated_at: new Date().toISOString() });
-    if (!error) setCodeOn(on);
-  };
+  // Testing mode lasts one hour, then switches itself off.
+  const TESTING_MINUTES = 60;
+  const setTesting = (on: boolean) => saveSchedule({
+    ...schedule,
+    testingMode: on,
+    testingUntil: on ? new Date(Date.now() + TESTING_MINUTES * 60000).toISOString() : null,
+  });
+  const testingOn = testingActive(schedule);
   const markFor = (studentId: string, session: string): Mark => {
     const l = logs[`${studentId}:${session}`];
     // The scoring engine expects 24h "HH:MM" — never the display format.
@@ -2249,11 +2250,14 @@ export function AttendancePortal() {
 
           <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.7px', color: C.faint, fontWeight: 700, margin: '22px 0 8px' }}>Testing</div>
           <label style={{ display: 'inline-flex', alignItems: 'flex-start', gap: 8, fontSize: '0.88rem', color: C.sub, cursor: 'pointer', lineHeight: 1.5, maxWidth: 620 }}>
-            <input type="checkbox" style={{ marginTop: 3 }} checked={Boolean(schedule.testingMode)}
-              onChange={e => saveSchedule({ ...schedule, testingMode: e.target.checked })} />
+            <input type="checkbox" style={{ marginTop: 3 }} checked={testingOn}
+              onChange={e => setTesting(e.target.checked)} />
             <span>
               <strong style={{ color: C.ink }}>Accept the QR at any hour</strong> — for testing outside class time.
-              {schedule.testingMode && <span style={{ color: C.red, fontWeight: 600 }}> Currently ON — turn this off before class.</span>}
+              Switches itself off after one hour.
+              {testingOn && schedule.testingUntil && (
+                <span style={{ color: C.red, fontWeight: 600 }}> Currently ON until {toHM(schedule.testingUntil)}.</span>
+              )}
             </span>
           </label>
 
@@ -2263,15 +2267,16 @@ export function AttendancePortal() {
             <span>
               <strong style={{ color: C.ink }}>Let visiting students add themselves</strong> — for days another teacher's class joins yours.
               They type their name and level on the check-in screen and print on a separate sheet.
-              {visitorMode && <span style={{ color: '#B45309', fontWeight: 600 }}> Currently ON — turn off when the classes separate again.</span>}
+              Switches itself off at the end of today.
+              {visitorMode && <span style={{ color: '#B45309', fontWeight: 600 }}> Currently ON for today.</span>}
             </span>
           </label>
 
           <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.7px', color: C.faint, fontWeight: 700, margin: '22px 0 8px' }}>Screen code</div>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.88rem', color: C.sub, cursor: 'pointer' }}>
-            <input type="checkbox" checked={codeOn} onChange={e => toggleCode(e.target.checked)} />
-            Only accept check-ins scanned from the classroom screen
-          </label>
+          <p style={{ margin: 0, fontSize: '0.88rem', color: C.sub, lineHeight: 1.5, maxWidth: 620 }}>
+            Students can only check in with the code on the classroom screen. A code works for
+            up to 10 minutes. This is always on.
+          </p>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 22, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
             <button style={ui.primary} onClick={() => setShowSettings(false)}>Done</button>

@@ -45,8 +45,10 @@ export interface ScheduleConfig {
   weekday: WeekdayRules;
   weekend: WeekendRules;
   makeup: MakeupRules;
-  /** Testing switch: when true the QR is accepted at any hour. */
+  /** Testing switch: when true the QR is accepted at any hour… */
   testingMode?: boolean;
+  /** …but only until this moment (ISO time). It switches itself off after. */
+  testingUntil?: string | null;
 }
 
 export const DEFAULT_SCHEDULE: ScheduleConfig = {
@@ -62,7 +64,20 @@ export const DEFAULT_SCHEDULE: ScheduleConfig = {
   },
   makeup: { days: [3, 4], checkinOpen: "14:45", checkinClose: "16:45" },   // Wed & Thu, 2:45–4:45
   testingMode: false,
+  testingUntil: null,
 };
+
+/** Testing mode counts only while its hour has not run out. */
+export function testingActive(sc: ScheduleConfig): boolean {
+  if (!sc.testingMode || !sc.testingUntil) return false;
+  const until = Date.parse(sc.testingUntil);
+  return !isNaN(until) && until > Date.now();
+}
+
+/** Today's date in New York ("YYYY-MM-DD"), whatever the device is set to. */
+export function todayInNewYork(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+}
 
 /** Sessions a class runs each meeting day. */
 export function sessionsOf(classType: "weekday" | "weekend"): string[] {
@@ -135,7 +150,11 @@ export function normaliseSchedule(raw: any): ScheduleConfig {
     checkinClose: rm.checkinClose ?? d.makeup.checkinClose,
   };
 
-  return { weekday, weekend, makeup, testingMode: Boolean(raw.testingMode) };
+  return {
+    weekday, weekend, makeup,
+    testingMode: Boolean(raw.testingMode),
+    testingUntil: typeof raw.testingUntil === "string" ? raw.testingUntil : null,
+  };
 }
 
 // Convert "HH:MM" to minutes since midnight. null -> null.
@@ -196,7 +215,7 @@ export function nowInNewYork(): string {
 export function isCheckInOpen(
   session: string, now: string = nowInNewYork(), sc: ScheduleConfig = DEFAULT_SCHEDULE,
 ): boolean {
-  if (sc.testingMode) return true;
+  if (testingActive(sc)) return true;
   const w = windowFor(session, sc);
   if (!w) return false;
   return now >= w.open && now <= w.close;

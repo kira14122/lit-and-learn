@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getSupabaseClient } from '../supabaseClient';
+import { normaliseSchedule, testingActive } from './attendanceScoring';
 
 // Shown on the classroom screen (TV, PC, laptop or your phone).
 // Displays a QR code that changes every 5 minutes, so a code texted to
@@ -60,6 +61,9 @@ export function CheckInDisplay() {
   const [session, setSession] = useState<Session>(defaultSession(defaultClass()));
   const [token, setToken] = useState<string | null>(null);
   const [tokenErr, setTokenErr] = useState<string>('');
+  // True while testing mode is on: check-in then works at any hour, so the
+  // screen says so in red, where you will see it before class.
+  const [testing, setTesting] = useState(false);
   const [arrivals, setArrivals] = useState<Arrival[]>([]);
   const [total, setTotal] = useState(0);
   const [visitorArrivals, setVisitorArrivals] = useState<Arrival[]>([]);
@@ -83,6 +87,8 @@ export function CheckInDisplay() {
       if (error) { setTokenErr(error.message); return; }
       setTokenErr('');
       setToken((data as string) || null);
+      const { data: schedRow } = await sb.from('attendance_settings').select('value').eq('key', 'schedule').maybeSingle();
+      setTesting(testingActive(normaliseSchedule(schedRow?.value)));
     } catch (e: any) {
       setTokenErr(e?.message || 'Could not get the code.');
     }
@@ -158,10 +164,17 @@ export function CheckInDisplay() {
           </button>
         </div>
 
+        {testing && (
+          <div style={{ ...s.warn, background: '#FEF2F2', color: '#B91C1C', fontWeight: 600 }}>
+            Testing mode is on: check-in is open at any hour. Turn it off in the portal Settings
+            (it also switches itself off after one hour).
+          </div>
+        )}
+
         {tokenErr && (
           <div style={s.warn}>
-            Could not get the rotating code ({tokenErr}). Students can still check in — the
-            code is only enforced once you switch it on in the portal.
+            Could not get the check-in code ({tokenErr}). Students cannot check in until this
+            works. Refresh this page, and check that you are signed in.
           </div>
         )}
 
