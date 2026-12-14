@@ -95,6 +95,31 @@ function hm24To12(hm: string | undefined): string {
   const ampm = H >= 12 ? 'PM' : 'AM';
   return `${H % 12 || 12}:${String(M).padStart(2, '0')} ${ampm}`;
 }
+// This phone's ID: a random number made the first time the page opens and
+// kept in the browser. Supabase lets one phone check in one student a day.
+const DEVICE_KEY = 'll_checkin_device';
+const DONE_KEY = 'll_checkin_done';   // { date, name } of this phone's check-in today
+function deviceId(): string {
+  const make = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
+    ? crypto.randomUUID().replace(/-/g, '')
+    : Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id || id.length < 16) { id = make(); localStorage.setItem(DEVICE_KEY, id); }
+    return id;
+  } catch {
+    return make();   // storage blocked: this page load still gets an ID
+  }
+}
+function readDone(): { date: string; name: string } | null {
+  try { const r = localStorage.getItem(DONE_KEY); return r ? JSON.parse(r) : null; } catch { return null; }
+}
+function saveDone(date: string, name: string) {
+  try { localStorage.setItem(DONE_KEY, JSON.stringify({ date, name })); } catch { /* ignore */ }
+}
+// The database says no: this phone has already checked someone in today.
+const isPhoneUsed = (e: any) => String(e?.message || '').includes('attendance_logs_device_day');
+
 // The QR on the classroom screen carries ?c=class&s=session&t=token
 function urlParams() {
   if (typeof window === 'undefined') return { c: null, s: null, t: null };
@@ -131,6 +156,13 @@ export function CheckInPage() {
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState<Student | null>(null);
   const [notice, setNotice] = useState('');
+  const [device] = useState<string>(deviceId);
+  // Who this phone has already checked in today, if anyone.
+  const [phoneDone, setPhoneDone] = useState<string | null>(() => {
+    const d = readDone();
+    return d && d.date === todayInNewYork() ? d.name : null;
+  });
+  const [phoneUsed, setPhoneUsed] = useState(false);
   const [section, setSection] = useState<1 | 2>(1);   // split classes only
   const [query, setQuery] = useState('');
   const [schedule, setSchedule] = useState<ScheduleConfig>(DEFAULT_SCHEDULE);
@@ -224,13 +256,19 @@ export function CheckInPage() {
     if (e1 || !created) { setNotice('Could not add you right now — please tell your teacher.'); setSaving(false); return; }
     const nowIso = new Date().toISOString();
     const { error: e2 } = await supabase.from('attendance_logs')
-      .insert({ student_id: created.id, session, check_in: nowIso, token: params.t });
+      .insert({ student_id: created.id, session, check_in: nowIso, token: params.t, device_id: device });
+    if (e2 && isPhoneUsed(e2)) {
+      setShowVisitor(false); setVConfirm(null); setSaving(false);
+      setPhoneUsed(true);
+      return;
+    }
     if (e2) {
       // The code ran out (or the page is old): do not claim they are checked in.
       setShowVisitor(false); setVConfirm(null); setSaving(false);
       setNotice('That code is out of date — please scan the code on the screen again.');
       return;
     }
+    saveDone(todayInNewYork(), name); setPhoneDone(name);
     setVDone({ name, at: toHM(nowIso) });
     setShowVisitor(false); setVConfirm(null); setVName(''); setVLevel(''); setVSection(''); setSaving(false);
     setToast(`Checked in as visitor, ${name.split(' ')[0]} — ${toHM(nowIso)}`);
@@ -244,12 +282,15 @@ export function CheckInPage() {
     const nowIso = new Date().toISOString();
     const { error } = await supabase
       .from('attendance_logs')
-      .insert({ student_id: student.id, session, check_in: nowIso, token: params.t });
+      .insert({ student_id: student.id, session, check_in: nowIso, token: params.t, device_id: device });
 
     if (!error) {
+      saveDone(todayInNewYork(), student.name); setPhoneDone(student.name);
       setDone(prev => ({ ...prev, [student.id]: nowIso }));
       setToast(`You're checked in, ${student.name.split(' ')[0]} — ${toHM(nowIso)}`);
       setTimeout(() => setToast(''), 3200);
+    } else if (isPhoneUsed(error)) {
+      setPhoneUsed(true);
     } else if (error.code === '23505') {
       await load(); // already in earlier — keep their first, real time
     } else {
@@ -300,6 +341,15 @@ export function CheckInPage() {
               If you are here and it will not open, tell your teacher.
             </p>
           </div>
+        ) : phoneUsed ? (
+          <div style={s.card}>
+            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>This phone has already checked in today</p>
+            <p style={{ margin: 0, lineHeight: 1.6 }}>
+              {phoneDone ? <>It checked in <strong>{phoneDone}</strong>. </> : null}
+              Each phone can check in one student a day.<br />
+              If this is a mistake, please tell your teacher.
+            </p>
+          </div>
         ) : notice ? (
           <div style={s.card}>
             <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Please scan again</p>
@@ -335,7 +385,12 @@ export function CheckInPage() {
                     : `No students in Section ${section}. Try the other section.`}
                 </div>
               )}
-              {visitorMode && !vDone && (
+              {phoneDone && (
+                <div style={{ padding: '12px 18px', background: '#F8FAFC', borderBottom: '1px solid #F1F5F9', color: '#3F4C63', fontSize: '0.9rem', textAlign: 'center' }}>
+                  This phone has checked in <strong>{phoneDone}</strong> today. Each phone can check in one student a day.
+                </div>
+              )}
+              {visitorMode && !vDone && !phoneDone && (
                 <button
                   style={{ width: '100%', textAlign: 'center', fontFamily: 'inherit', cursor: 'pointer', background: '#FFFBEB', color: '#92400E', border: 'none', borderBottom: '1px solid #F1F5F9', padding: '13px 18px', fontWeight: 600, fontSize: '0.92rem' }}
                   onClick={() => setShowVisitor(true)}

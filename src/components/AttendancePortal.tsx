@@ -21,7 +21,9 @@ const CLASSES: ClassDef[] = [
   { id: 'wk', title: 'Level 4 · Weekend', classType: 'weekend', hasSections: true, tag: 'WKD' },
 ];
 
-interface Student { id: string; name: string; section: number; joined?: string; enrolledFrom?: string; }
+interface Student { id: string; name: string; section: number; joined?: string; enrolledFrom?: string; archivedAt?: string; }
+// The New York date of an ISO time, e.g. when a student was archived.
+const nyDate = (iso: string): string => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 interface Log { id: string; student_id: string; session: string; check_in: string | null; check_out: string | null; na?: boolean; }
 // An exam and the stretch of class days that counts toward it. Stored in
 // attendance_settings under 'exams'. Each exam has its own minimum.
@@ -268,6 +270,16 @@ export function AttendancePortal() {
   const [examMsg, setExamMsg] = useState('');
   const [pendingDeleteExam, setPendingDeleteExam] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Student | null>(null);
+  // ---- archive ----
+  // Archived students leave the class list and the check-in page; their
+  // attendance stays in the database and can be viewed or restored.
+  const [manageMode, setManageMode] = useState<'active' | 'archived'>('active');
+  const [archivedStudents, setArchivedStudents] = useState<Record<string, Student[]>>({});
+  const [pendingArchive, setPendingArchive] = useState<Student | null>(null);
+  const [pendingArchiveAll, setPendingArchiveAll] = useState(false);
+  const [archiveView, setArchiveView] = useState<{ stu: Student; logs: any[] } | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveMsg, setArchiveMsg] = useState('');
   const [pendingClear, setPendingClear] = useState<{ log: Log; name: string; at: string } | null>(null);
   const [pendingIn, setPendingIn] = useState<{ studentId: string; name: string; session: string } | null>(null);
   const [pendingClearVisitors, setPendingClearVisitors] = useState(false);
@@ -333,6 +345,27 @@ export function AttendancePortal() {
           enrolledFrom: r.enrolled_from || undefined,
         }));
     });
+    // Archived students, newest first. (Fails quietly, and shows none, until
+    // the archived_at column has been added in Supabase.)
+    const { data: oldRows } = await sb
+      .from('attendance_students')
+      .select('id, name, section, class_type, created_at, enrolled_from, archived_at')
+      .eq('active', false)
+      .in('class_type', ['weekday', 'weekend'])
+      .order('archived_at', { ascending: false, nullsFirst: false });
+    const archivedByClass: Record<string, Student[]> = {};
+    CLASSES.forEach(c => {
+      archivedByClass[c.id] = (oldRows || [])
+        .filter((r: any) => r.class_type === c.classType)
+        .map((r: any) => ({
+          id: r.id, name: r.name, section: r.section ?? 1,
+          joined: r.created_at ? nyDate(r.created_at) : undefined,
+          enrolledFrom: r.enrolled_from || undefined,
+          archivedAt: r.archived_at || undefined,
+        }));
+    });
+    setArchivedStudents(archivedByClass);
+
     const { data: logRows } = await sb
       .from('attendance_logs')
       .select('id, student_id, session, check_in, check_out, na')
@@ -476,6 +509,82 @@ export function AttendancePortal() {
     await sb.from('attendance_students').update({ section }).eq('id', id);
     load(true);
   };
+  // ---- archive actions ----
+  const archiveStudents = async (ids: string[]): Promise<boolean> => {
+    if (!ids.length) return false;
+    setArchiveBusy(true);
+    const sb = await authed();
+    const { error } = await sb.from('attendance_students')
+      .update({ active: false, archived_at: new Date().toISOString() })
+      .in('id', ids);
+    setArchiveBusy(false);
+    if (error) { setArchiveMsg(`Could not archive: ${error.message}`); return false; }
+    setArchiveMsg('');
+    load(true);
+    return true;
+  };
+  const confirmArchive = async () => {
+    if (!pendingArchive) return;
+    if (await archiveStudents([pendingArchive.id])) setPendingArchive(null);
+  };
+  // The whole class, never just the search results.
+  const confirmArchiveAll = async () => {
+    if (await archiveStudents(allForClass.map(s0 => s0.id))) {
+      setPendingArchiveAll(false);
+      setManageMode('archived');
+    }
+  };
+  const restoreStudent = async (id: string) => {
+    const sb = await authed();
+    const { error } = await sb.from('attendance_students')
+      .update({ active: true, archived_at: null })
+      .eq('id', id);
+    if (error) { setArchiveMsg(`Could not restore: ${error.message}`); return; }
+    setArchiveMsg('');
+    setArchiveView(null);
+    load(true);
+  };
+  const studentLogs = async (id: string): Promise<any[]> => {
+    const sb = await authed();
+    const { data } = await sb.from('attendance_logs')
+      .select('id, student_id, session, check_in, check_out, log_date, na')
+      .eq('student_id', id)
+      .order('log_date', { ascending: true });
+    return data || [];
+  };
+  const openArchived = async (stu: Student) => setArchiveView({ stu, logs: await studentLogs(stu.id) });
+
+  // One archived student's record, over their own time in the class: from
+  // when they enrolled (or were added) to the day they were archived.
+  const archivedRecord = (stu: Student, logsIn: any[]) => {
+    const dates = logsIn.map((l: any) => l.log_date as string).sort();
+    const end = stu.archivedAt ? nyDate(stu.archivedAt) : (dates[dates.length - 1] || todayLocal());
+    let start = stu.enrolledFrom || stu.joined || dates[0] || end;
+    if (dates[0] && dates[0] < start) start = dates[0];
+    // Added to the roster before term began? Start at the term, if it covers them.
+    if (termStart && termStart > start && termStart <= end) start = termStart;
+    const r = summarise([stu], logsIn, start, end, { clampToTerm: false, floorToFirstRecord: false });
+    return { row: r.rows[0], start, end };
+  };
+
+  const downloadStudentCsv = (stu: Student, logsIn: any[]) => {
+    const { row, start, end } = archivedRecord(stu, logsIn);
+    const lines: (string | number)[][] = [
+      ['Student', stu.name], ['Section', `S${stu.section}`], ['Class', cls.title],
+      ['From', start], ['To', end],
+      ['Class days', row.days], ['Present', row.P], ['Late', row.L], ['Absent', row.A],
+      ['Make-ups', row.makeups], ['Attendance %', row.rate],
+      [],
+      ['Date', 'Mark', 'Time in', 'Time out', 'Make-up'],
+      ...row.daily.map(d => [d.day, d.marks.join(' '), d.in1, d.out1, d.makeup ? 'Yes' : '']),
+    ];
+    const csv = lines.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `attendance-${stu.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`; a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const confirmDelete = async () => {
     if (!pendingDelete) return;
     const sb = await authed();
@@ -999,9 +1108,15 @@ export function AttendancePortal() {
     URL.revokeObjectURL(url);
   };
 
-  const buildRecords = () => {
-    const ids = new Set(students.map(st => st.id));
-    const classLogs = rLogs.filter((l: any) => ids.has(l.student_id));
+  // The Records maths, for any list of students over any stretch of days.
+  // Records uses it for the class; the archive uses it for one student, with
+  // their own dates rather than the current term's.
+  const summarise = (
+    roster: Student[], logsIn: any[], rangeStart: string, rangeEnd: string,
+    opts: { clampToTerm: boolean; floorToFirstRecord: boolean } = { clampToTerm: true, floorToFirstRecord: true },
+  ) => {
+    const ids = new Set(roster.map(st => st.id));
+    const classLogs = logsIn.filter((l: any) => ids.has(l.student_id));
     // Class was held on a day if anyone in this class checked in —
     // holidays and cancelled days never count against a student.
     // Class days come from the meeting pattern (e.g. Mon–Thu), not from
@@ -1009,14 +1124,14 @@ export function AttendancePortal() {
     // class day. Days marked "no class" are excluded, and nothing before
     // the first record is invented.
     const recorded = classLogs.map((l: any) => l.log_date as string).sort();
-    const floor = recorded.length ? recorded[0] : rStart;
+    const floor = opts.floorToFirstRecord && recorded.length ? recorded[0] : rangeStart;
     // Start at the later of: range start, term start, first record.
-    let from = floor > rStart ? floor : rStart;
-    if (termStart && termStart > from) from = termStart;
+    let from = floor > rangeStart ? floor : rangeStart;
+    if (opts.clampToTerm && termStart && termStart > from) from = termStart;
     // End at the earlier of: range end, term end, today.
     const today = todayLocal();
-    let to = rEnd < today ? rEnd : today;
-    if (termEnd && termEnd < to) to = termEnd;
+    let to = rangeEnd < today ? rangeEnd : today;
+    if (opts.clampToTerm && termEnd && termEnd < to) to = termEnd;
 
     const meetDays = cls.classType === 'weekday' ? schedule.weekday.days : schedule.weekend.days;
     const heldDays = meetingDays(from, to, meetDays).filter(d => !isClosed(d));
@@ -1030,7 +1145,7 @@ export function AttendancePortal() {
     // genuinely do not apply to someone (joined mid-term, excused) are
     // marked N/A by hand — guessing from their first check-in would hide
     // real absences at the start of term.
-    const rows = students.map(stu => {
+    const rows = roster.map(stu => {
       let P = 0, L = 0, A = 0;
       // Days before a student enrolled are not theirs to answer for.
       const myDays = stu.enrolledFrom
@@ -1095,6 +1210,7 @@ export function AttendancePortal() {
     });
     return { rows, heldDays };
   };
+  const buildRecords = () => summarise(students, rLogs, rStart, rEnd);
 
   const downloadRecordsCsv = () => {
     const { rows } = buildRecords();
@@ -1230,7 +1346,11 @@ export function AttendancePortal() {
   };
 
   const cols = 'minmax(0,1fr) 56px 118px 118px 88px';
-  const manageCols = cls.hasSections ? 'minmax(0,1fr) 96px 140px 130px 168px' : 'minmax(0,1fr) 140px 130px 168px';
+  const manageCols = cls.hasSections ? 'minmax(0,1fr) 96px 140px 130px 250px' : 'minmax(0,1fr) 140px 130px 250px';
+  const archCols = cls.hasSections ? 'minmax(0,1fr) 70px 150px 300px' : 'minmax(0,1fr) 150px 300px';
+  const archivedForClass = (archivedStudents[classId] || []).filter(s0 =>
+    !query.trim() || s0.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const archivedCount = (archivedStudents[classId] || []).length;
   const sectionCounts = cls.hasSections
     ? `${allForClass.filter(s => s.section === 1).length} in section 1, ${allForClass.filter(s => s.section === 2).length} in section 2`
     : '';
@@ -1465,6 +1585,25 @@ export function AttendancePortal() {
       {/* ================= MANAGE ================= */}
       {view === 'manage' && (
         <>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+            <div style={{ ...ui.seg, height: 36 }}>
+              <button style={{ ...ui.segBtn(manageMode === 'active'), height: 28 }} onClick={() => setManageMode('active')}>
+                Active · {allForClass.length}
+              </button>
+              <button style={{ ...ui.segBtn(manageMode === 'archived'), height: 28 }} onClick={() => setManageMode('archived')}>
+                Archived · {archivedCount}
+              </button>
+            </div>
+            {manageMode === 'active' && allForClass.length > 0 && (
+              <button style={{ ...ui.secondary, height: 36 }} onClick={() => setPendingArchiveAll(true)}
+                title="End of term: move the whole class to Archived. Their attendance is kept.">
+                Archive whole class
+              </button>
+            )}
+          </div>
+          {archiveMsg && <div style={{ margin: '0 0 10px', fontSize: '0.88rem', color: C.red }}>{archiveMsg}</div>}
+
+          {manageMode === 'active' && (<>
           <div style={ui.addCard}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <input
@@ -1581,6 +1720,8 @@ export function AttendancePortal() {
                     ) : (
                       <>
                         <button style={ui.tBtn} onClick={() => { setEditingId(stu.id); setEditName(stu.name); }}>Rename</button>
+                        <button style={ui.tBtn} onClick={() => setPendingArchive(stu)}
+                          title="Move to Archived. Their attendance is kept and they can be restored.">Archive</button>
                         <button style={ui.tDanger} onClick={() => setPendingDelete(stu)}>Delete</button>
                       </>
                     )}
@@ -1589,6 +1730,45 @@ export function AttendancePortal() {
               );
             })}
           </div>
+          </>)}
+
+          {manageMode === 'archived' && (
+            <>
+              <p style={{ margin: '0 0 10px', fontSize: '0.9rem', color: C.sub }}>
+                Archived students are not on the class list or the check-in page. Their attendance is kept.
+              </p>
+              <div style={ui.table}>
+                {loading ? (
+                  <div style={{ padding: 20, color: C.faint }}>Loading…</div>
+                ) : archivedForClass.length === 0 ? (
+                  <div style={{ padding: '26px 20px', color: C.faint }}>
+                    {query.trim() ? `No archived student matches “${query.trim()}”.` : 'No archived students in this class.'}
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ ...ui.thead, gridTemplateColumns: archCols, gap: 10 }}>
+                      <span>Student</span>
+                      {cls.hasSections && <span>Section</span>}
+                      <span>Archived</span>
+                      <span style={{ textAlign: 'right' }}>Actions</span>
+                    </div>
+                    {archivedForClass.map(stu => (
+                      <div key={stu.id} style={{ ...ui.tr, gridTemplateColumns: archCols, gap: 10 }}>
+                        <span style={{ fontWeight: 600 }}>{stu.name}</span>
+                        {cls.hasSections && <span><span style={ui.sTag}>S{stu.section}</span></span>}
+                        <span style={ui.mono}>{stu.archivedAt ? prettyDay(nyDate(stu.archivedAt)) : '—'}</span>
+                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                          <button style={ui.tBtn} onClick={() => openArchived(stu)}>View attendance</button>
+                          <button style={ui.tBtn} onClick={async () => downloadStudentCsv(stu, await studentLogs(stu.id))}>CSV</button>
+                          <button style={{ ...ui.tBtn, color: C.green, borderColor: C.green }} onClick={() => restoreStudent(stu.id)}>Restore</button>
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+            </>
+          )}
         </>
       )}
 
@@ -2052,13 +2232,98 @@ export function AttendancePortal() {
         </div>
       )}
 
+      {pendingArchive && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}
+          onClick={() => setPendingArchive(null)}>
+          <div style={{ background: '#fff', borderRadius: 20, padding: '28px 30px', width: 'min(430px, 90vw)', boxShadow: '0 24px 60px -12px rgba(0,0,0,0.3)', fontFamily: 'inherit' }} onClick={e => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 8px', fontSize: '1.25rem', fontWeight: 600 }}>Archive {pendingArchive.name}?</h3>
+            <p style={{ margin: '0 0 22px', color: C.sub, lineHeight: 1.6, fontSize: '0.92rem' }}>
+              They leave the class list and the check-in page. Their attendance is kept. You can view it,
+              download it, or restore them from <strong>Archived</strong>.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button style={ui.secondary} onClick={() => setPendingArchive(null)}>Cancel</button>
+              <button style={ui.primary} onClick={confirmArchive} disabled={archiveBusy}>{archiveBusy ? 'Archiving…' : 'Archive'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingArchiveAll && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}
+          onClick={() => setPendingArchiveAll(false)}>
+          <div style={{ background: '#fff', borderRadius: 20, padding: '28px 30px', width: 'min(460px, 90vw)', boxShadow: '0 24px 60px -12px rgba(0,0,0,0.3)', fontFamily: 'inherit' }} onClick={e => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 8px', fontSize: '1.25rem', fontWeight: 600 }}>Archive all {allForClass.length} students in {cls.title}?</h3>
+            <p style={{ margin: '0 0 22px', color: C.sub, lineHeight: 1.6, fontSize: '0.92rem' }}>
+              Use this at the end of term. The class list and the check-in page will be empty, ready for
+              new students. Everyone's attendance is kept, and you can restore anyone from <strong>Archived</strong>.
+              Visiting students are not affected.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button style={ui.secondary} onClick={() => setPendingArchiveAll(false)}>Cancel</button>
+              <button style={ui.primary} onClick={confirmArchiveAll} disabled={archiveBusy}>{archiveBusy ? 'Archiving…' : `Archive ${allForClass.length} students`}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {archiveView && (() => {
+        const { row, start, end } = archivedRecord(archiveView.stu, archiveView.logs);
+        return (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: 9999, padding: '40px 16px', overflowY: 'auto' }}
+            onClick={() => setArchiveView(null)}>
+            <div style={{ background: '#fff', borderRadius: 20, padding: '26px 28px', width: 'min(620px, 100%)', boxSizing: 'border-box', boxShadow: '0 24px 60px -12px rgba(0,0,0,0.3)', fontFamily: 'inherit' }} onClick={e => e.stopPropagation()}>
+              <div style={ui.kicker}>Archived · {cls.title}</div>
+              <h3 style={{ margin: '0 0 4px', fontSize: '1.3rem', fontWeight: 600 }}>
+                {archiveView.stu.name}
+                {cls.hasSections && <span style={{ ...ui.sTag, marginLeft: 8, verticalAlign: 'middle' }}>S{archiveView.stu.section}</span>}
+              </h3>
+              <p style={{ margin: '0 0 16px', color: C.sub, fontSize: '0.9rem' }}>
+                {prettyDay(start)} to {prettyDay(end)}
+                {archiveView.stu.archivedAt && <> · archived {prettyDay(nyDate(archiveView.stu.archivedAt))}</>}
+              </p>
+
+              <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center', background: C.bgSoft, borderRadius: 12, padding: '12px 16px', marginBottom: 14 }}>
+                <span style={{ fontWeight: 700, fontSize: '1.2rem' }}>{row.rate}%</span>
+                <span style={ui.mono}>{row.days} class day{row.days === 1 ? '' : 's'}</span>
+                <span style={{ color: C.green, fontWeight: 700 }}>P {row.P}</span>
+                <span style={{ color: C.amber, fontWeight: 700 }}>L {row.L}</span>
+                <span style={{ color: C.red, fontWeight: 700 }}>A {row.A}</span>
+                <span style={{ color: row.makeups ? C.indigo : C.faint, fontWeight: 600 }}>Make-ups {row.makeups || '—'}</span>
+              </div>
+
+              <div style={{ maxHeight: '45vh', overflowY: 'auto', border: `1px solid ${C.lineSoft}`, borderRadius: 12, padding: '6px 14px', marginBottom: 18 }}>
+                {row.daily.length === 0 ? (
+                  <div style={{ padding: '14px 0', color: C.faint }}>No class days in this period.</div>
+                ) : row.daily.map((d, di) => (
+                  <div key={`${d.day}-${di}`} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0', fontSize: '0.88rem' }}>
+                    <span style={{ ...ui.mono, minWidth: 150 }}>{prettyDay(d.day)}</span>
+                    {d.marks.map((m, i) => <span key={i} style={ui.chip(m)}>{m}</span>)}
+                    {d.in1 && <span style={ui.mono}>in {d.in1}{d.out1 && <>{' · out '}{d.out1}</>}</span>}
+                    {d.makeup && (
+                      <span style={{ background: C.indigoSoft, color: C.indigo, borderRadius: 6, padding: '2px 8px', fontSize: '0.75rem', fontWeight: 700 }}>MAKE-UP</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button style={ui.secondary} onClick={() => downloadStudentCsv(archiveView.stu, archiveView.logs)}>Download CSV</button>
+                <button style={{ ...ui.secondary, color: C.green, borderColor: C.green }} onClick={() => restoreStudent(archiveView.stu.id)}>Restore to class</button>
+                <button style={ui.primary} onClick={() => setArchiveView(null)}>Close</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {pendingDelete && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}
           onClick={() => setPendingDelete(null)}>
           <div style={{ background: '#fff', borderRadius: 20, padding: '28px 30px', width: 'min(420px, 90vw)', boxShadow: '0 24px 60px -12px rgba(0,0,0,0.3)', fontFamily: 'inherit' }} onClick={e => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 8px', fontSize: '1.25rem', fontWeight: 600 }}>Delete {pendingDelete.name}?</h3>
             <p style={{ margin: '0 0 22px', color: C.sub, lineHeight: 1.6, fontSize: '0.92rem' }}>
-              Their attendance history is deleted with them. This cannot be undone.
+              Their attendance history is deleted with them. This cannot be undone. To keep their records, use <strong>Archive</strong> instead.
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button style={ui.secondary} onClick={() => setPendingDelete(null)}>Cancel</button>
