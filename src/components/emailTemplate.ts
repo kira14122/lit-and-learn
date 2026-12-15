@@ -119,6 +119,19 @@ const section = (label: string, inner: string) => `
   ${label ? `<p style="margin:0 0 16px; ${LABEL}">${label}</p>` : ''}
   ${inner}`;
 
+// The name to greet: the first name ("Camila Lascano" -> "Camila"), but a
+// title keeps the name after it ("Dr Chouit" -> "Dr Chouit"), and a name typed
+// in capitals is written normally ("CAMILA" -> "Camila").
+const TITLES = /^(dr|mr|mrs|ms|miss|mx|prof|professor)\.?$/i;
+const tidy = (w: string) => (w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase())
+  ? w.charAt(0) + w.slice(1).toLowerCase() : w;
+export function greetingName(full: string): string {
+  const parts = String(full || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'there';
+  if (parts.length > 1 && TITLES.test(parts[0])) return `${tidy(parts[0])} ${tidy(parts[1])}`;
+  return tidy(parts[0]);
+}
+
 export function buildResultEmail(data: ResultEmailData): { html: string; text: string } {
   const {
     studentName, assessmentName, weightPct, isAbsent,
@@ -127,8 +140,7 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
   const formative = data.formative ?? !(weightPct > 0);
   const perMax = maxPoints / 5;
   const hasSplit = scores.grammarOnly != null || scores.vocab != null;
-  // First name only: warmer, and it fits on one line on a phone.
-  const firstName = String(studentName || '').trim().split(/\s+/)[0] || 'there';
+  const firstName = greetingName(studentName);
   const weight = num(weightPct);
   const earned = num(earnedWeight);
   // The greeting is its own line, larger; the sentence sits under it.
