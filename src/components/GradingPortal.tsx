@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth, useUser } from '@clerk/clerk-react';
-import { draftHasContent, INSIGHT_SKILLS, computeInsights, insightsForAI, buildProgressEmailText, buildTermReviewEmailText, FEEDBACK_TIPS_KEY, DEFAULT_TIPS, PHRASE_CATEGORIES, seededPick, builderPraiseText, computeFocusFlags, focusSkillForEmail } from './gradingHelpers';
+import { draftHasContent, INSIGHT_SKILLS, computeInsights, insightsForAI, buildProgressEmailText, FEEDBACK_TIPS_KEY, DEFAULT_TIPS, PHRASE_CATEGORIES, seededPick, builderPraiseText, computeFocusFlags, focusSkillForEmail } from './gradingHelpers';
 import { buildResultEmail } from './emailTemplate';
 import { TermSummaryCard } from './TermSummaryCard';
 import { PerformanceInsightsCard } from './PerformanceInsightsCard';
@@ -607,19 +607,6 @@ export const GradingPortal: React.FC<{
   }, [selectedStudent, assessmentName, maxPoints, scoreListening, scoreGrammar, scoreGram, scoreVocab, legacyGV, scoreReading,
       scoreWriting, scoreSpeaking, lessonMap, tickedLessons, focusAreas, isAbsent, notApplicable, studentHistory, formative]);
 
-  // Projected term grade including the scores currently on the form — the saved
-  // termSummary can't see them until the record is stored. Same policy as
-  // termSummary.standing: rescale to tests taken, absent earns 0, N/A drops out.
-  const projectedStanding = () => {
-    const { earnedWeight } = calculateTotals();
-    let earned = 0, assessed = 0;
-    termSummary.tests.forEach((t:any) => {
-      if (t.name === assessmentName) return; // superseded by the live form values
-      if (t.status === 'graded' || t.status === 'absent') { earned += t.earnedWeight || 0; assessed += t.weight || 0; }
-    });
-    if (!notApplicable) { earned += isAbsent ? 0 : earnedWeight; assessed += Number(assessmentWeight) || 0; }
-    return assessed > 0 ? (earned / assessed) * 100 : null;
-  };
 
   const getFormattedScores = () => {
     const {totalPoints,earnedWeight} = calculateTotals();
@@ -779,9 +766,10 @@ export const GradingPortal: React.FC<{
 
     try {
       const isFinalSend = assessmentName === 'Final Test';
-      const narrative = isAbsent ? '' : (isFinalSend
-        ? buildTermReviewEmailText(projectedInsights, projectedStanding(), feedbackTips, emailFocus)
-        : buildProgressEmailText(projectedInsights, emailFocus));
+      // No term review on the Final: students join late, transfer and skip
+      // tests, so a whole-term summary is rarely right. Midterm and Third Test
+      // still get "Your Progress So Far".
+      const narrative = (isAbsent || isFinalSend) ? '' : buildProgressEmailText(projectedInsights, emailFocus);
       const _t = calculateTotals();
       const { html, text } = buildResultEmail({
         studentName: selectedStudent.full_name, assessmentName, weightPct: Number(assessmentWeight)||0,
@@ -811,7 +799,7 @@ export const GradingPortal: React.FC<{
       let p:any={}; try{p=JSON.parse(rec.score)||{};}catch{}
       const pol = policyOf(rec, p);
       const isFinalRec = rec.assessment_name === 'Final Test';
-      const narrative = p.isAbsent ? '' : (isFinalRec ? buildTermReviewEmailText(insights, termSummary.standing, feedbackTips) : buildProgressEmailText(insights));
+      const narrative = (p.isAbsent || isFinalRec) ? '' : buildProgressEmailText(insights);
       const { html, text } = buildResultEmail({
         studentName: selectedStudent.full_name, assessmentName: rec.assessment_name, weightPct: pol.weight,
         isAbsent: !!p.isAbsent, isFinal: isFinalRec, formative: pol.formative,
@@ -835,7 +823,7 @@ export const GradingPortal: React.FC<{
       let parsed:any={}; try{parsed=JSON.parse(rec.score)||{};}catch{}
       const pol = policyOf(rec, parsed);
       const isFinalRec = rec.assessment_name === 'Final Test';
-      const narrative = parsed.isAbsent ? '' : (isFinalRec ? buildTermReviewEmailText(insights, termSummary.standing, feedbackTips) : buildProgressEmailText(insights));
+      const narrative = (parsed.isAbsent || isFinalRec) ? '' : buildProgressEmailText(insights);
       const { html, text } = buildResultEmail({
         studentName: selectedStudent.full_name, assessmentName: rec.assessment_name, weightPct: pol.weight,
         isAbsent: !!parsed.isAbsent, isFinal: isFinalRec, formative: pol.formative,
@@ -948,10 +936,9 @@ export const GradingPortal: React.FC<{
         const dFeedback= pr ? (pr.feedback||'') : feedback;
         const dInsights= pr ? insights : projectedInsights;
         const dIsFinal = dAssessment === 'Final Test';
-        const dTermGrade = pr ? termSummary.standing : projectedStanding();
         // Build the preview from the SAME template the send path uses, so preview == sent.
         const dScores = { listening:Number(dSkill('listening',scoreListening))||0, grammar:Number(dSkill('grammar',scoreGrammar))||0, reading:Number(dSkill('reading',scoreReading))||0, writing:Number(dSkill('writing',scoreWriting))||0, speaking:Number(dSkill('speaking',scoreSpeaking))||0 , ...(pr ? splitOf(prs) : gvSplit()) };
-        const dNarrative = dAbsent ? '' : (dInsights ? (dIsFinal ? buildTermReviewEmailText(dInsights, dTermGrade, feedbackTips, pr ? 'auto' : emailFocus) : buildProgressEmailText(dInsights, pr ? 'auto' : emailFocus)) : '');
+        const dNarrative = (dAbsent || dIsFinal || !dInsights) ? '' : buildProgressEmailText(dInsights, pr ? 'auto' : emailFocus);
         const previewHtml = buildResultEmail({
           studentName: selectedStudent.full_name, assessmentName: dAssessment, weightPct: Number(dWeight)||0,
           isAbsent: dAbsent, isFinal: dIsFinal, formative: dFormative,
@@ -1480,7 +1467,7 @@ export const GradingPortal: React.FC<{
                                         <textarea data-feedback-box value={feedback} onChange={e=>setFeedback(e.target.value)} placeholder="Generate a draft with AI, then edit — or write your own..." rows={4} style={{width:'100%',boxSizing:'border-box',padding:'13px 14px',borderRadius:'13px',border:'1.5px solid #DDE2EE',background:'#FAFBFD',color:'#334155',fontSize:'0.98rem',outline:'none',resize:'vertical',lineHeight:'1.6'}}/>
                                         )}
                                         {insights && <div style={{display:'inline-flex',alignItems:'center',gap:'6px',marginTop:'10px',background:'#F5F5FF',border:'1px solid #E5E4FB',color:'#4F46E5',fontSize:'0.75rem',fontWeight:'600',padding:'5px 11px',borderRadius:'999px'}}>AI uses this student's performance insights</div>}
-                                        {projectedInsights && projectedInsights.count > 1 && (!hasBeenGraded || editingRecordId) && (
+                                        {projectedInsights && projectedInsights.count > 1 && assessmentName !== 'Final Test' && (!hasBeenGraded || editingRecordId) && (
                                           <div style={{display:'flex',alignItems:'center',gap:'8px',marginTop:'10px',flexWrap:'wrap'}}>
                                             <span style={{fontSize:'0.78rem',fontWeight:'600',color:'#475569'}}>Email “focus on next” area:</span>
                                             <select value={emailFocus} onChange={e=>setEmailFocus(e.target.value)} style={{padding:'6px 10px',borderRadius:'9px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#334155',fontSize:'0.8rem',outline:'none',cursor:'pointer'}}>

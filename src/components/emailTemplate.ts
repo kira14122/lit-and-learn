@@ -1,36 +1,37 @@
 // Shared result-email template — ONE source of truth.
 // The grading-portal preview and the send-email path both call buildResultEmail(),
-// so the student receives exactly what the teacher previewed (no more drift).
+// so the student receives exactly what the teacher previewed.
 // Returns { html, text }:
-//   • html — a complete, email-client-safe document (table layout, inline styles,
-//            web-safe fonts) that ALREADY INCLUDES the signature.
-//   • text — the plain-text multipart alternative (better inbox placement).
+//   • html — a complete email document (table layout, inline styles, web-safe
+//            fonts) that already includes the signature.
+//   • text — the plain-text alternative (better inbox placement).
 //
-// The narrative (Term in Review / Progress So Far) is passed in as the text that
-// gradingHelpers already produces, so wording lives in ONE place; this file only
-// styles it. **bold** markers in that text are rendered as <strong>.
+// The narrative (Term in Review / Progress So Far) is the text gradingHelpers
+// already produces, so its wording lives in ONE place; this file only styles
+// it. **bold** becomes <strong>, and lines starting "• " become a list.
 //
-// ── Design ───────────────────────────────────────────────────────────────────
-// Colour and type resolve through portalTokens, the same file the portal cards
-// use, so the email and the portal can't drift apart. Values are interpolated
-// into inline styles because email clients don't reliably support anything else.
+// ── Design: "Modern" (Dec 2026) ──────────────────────────────────────────────
+// Minimal and confident: all sans-serif, a very large score, near-black bars,
+// fine rules between sections. Indigo appears only in the links and in the
+// accent line beside the signature.
 //
-// Georgia stands in for Fraunces: webfonts don't load in Outlook, Gmail's web
-// client, or most desktop clients, so the brand's serif voice is carried by the
-// most widely installed serif instead of failing back to sans.
-//
-// The accent is spent once, on the skill bars and the links. The two 3px indigo
-// rules that previously sat on the feedback block and the signature are now
-// neutral hairlines — the same treatment saved feedback gets in the portal's
-// PreviousRecordsCard, so a note reads the same way wherever it appears.
+// ── Built for every inbox ────────────────────────────────────────────────────
+// • A full HTML document with a viewport tag, so phones lay it out at their own
+//   width instead of shrinking a desktop page.
+// • One column. Skill rows put the label and the score on one line and the bar
+//   underneath at full width, so nothing is squeezed on a phone. This needs no
+//   media query, so it holds in Outlook and Hotmail too.
+// • A small <style> block only tightens spacing on narrow screens; clients that
+//   ignore it (Outlook desktop) still get a correct, slightly roomier email.
+// • Class names start with "llm-" so the styles can never touch the portal page
+//   when the preview is shown inside it.
+// • Colours live in this file: email needs fixed hex values, and keeping them
+//   here means a change to the portal's look can never break the email.
 //
 // ── Formative tests (from Fall 2026) ─────────────────────────────────────────
 // The First and Third Tests are formative: marked for feedback, no weight in
-// the term grade. Their email shows the score and the skill breakdown but no
-// percentage of the grade, and says plainly that the test doesn't count toward
-// it. The Midterm and Final show their share (50% each) as before.
-
-import { C } from './portalTokens';
+// the term grade. Their email shows the score and the breakdown and says
+// plainly that the test does not count. The Midterm and Final show their share.
 
 export interface ResultEmailData {
   studentName: string;
@@ -41,34 +42,51 @@ export interface ResultEmailData {
   isFinal: boolean;
   rawScore: number;                  // totalPoints
   maxPoints: number;
-  earnedWeight: number;              // weighted contribution (kept for the record; not shown to students)
+  earnedWeight: number;              // weighted contribution, in points of the term grade
   // grammar is the combined Grammar & Vocab mark. grammarOnly and vocab are its
-  // two halves, present on records saved after the split; when they are there
-  // the email shows Grammar and Vocabulary as two separate bars.
+  // two halves, present on records saved after the split.
   scores: { listening: number; grammar: number; reading: number; writing: number; speaking: number; grammarOnly?: number; vocab?: number };
   narrative: string;                 // buildTermReviewEmailText / buildProgressEmailText output; '' to omit
   feedback: string;
 }
+
+// ── The signature. Change the words here. ───────────────────────────────────
+const SIGNATURE = {
+  name: 'Dr. Chouit Abderraouf',
+  role: 'English Language Instructor',
+  credentials: 'PhD · CELTA · TESOL',
+  email: 'dr.chouit@litnlearn.com',
+  site: 'litnlearn.com',
+};
+
+// ── Palette ──────────────────────────────────────────────────────────────────
+const K = {
+  page:   '#FFFFFF',
+  ink:    '#0B0D17',   // headings, numbers, bars
+  body:   '#3F4354',   // body text
+  muted:  '#8A8D9C',   // labels and captions
+  line:   '#E9EAEF',   // section rules
+  track:  '#EDEEF2',   // empty part of a bar
+  accent: '#4F46E5',   // links and the signature line
+  warn:   '#B45309',   // the word "Absent" label
+};
+
+const SANS = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif`;
 
 const esc = (s: any): string => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Escape first, then turn **bold** into <strong>.
 const boldMd = (s: string): string =>
-  esc(s).replace(/\*\*(.+?)\*\*/g, `<strong style="color:${C.ink}; font-weight:600;">$1</strong>`);
+  esc(s).replace(/\*\*(.+?)\*\*/g, `<strong style="color:${K.ink}; font-weight:600;">$1</strong>`);
 
-const round = (n: number) => Math.round(n);
-const pct = (score: number, max: number) => (max > 0 ? round((score / max) * 100) : 0);
+const pct = (score: number, max: number) => (max > 0 ? Math.round((score / max) * 100) : 0);
+// 31 -> "31", 31.25 -> "31.3"
+const num = (n: number) => { const r = Math.round((n || 0) * 10) / 10; return r % 1 ? r.toFixed(1) : String(r); };
 
-// Modern clients honour the system stack; Outlook falls back to Arial cleanly.
-const SANS  = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif`;
-const SERIF = `Georgia, 'Times New Roman', Times, serif`;
-
-// The email's own type scale, matching the portal's: 11 / 13 / 15 / 18 / 28.
-const EYEBROW = `font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.1em;`;
-const META    = `font-size:13px; line-height:1.6; color:${C.ink2};`;
-const BODY    = `font-size:15px; line-height:1.7; color:${C.ink2};`;
-const HEADING = `font-family:${SERIF}; font-size:18px; color:${C.ink};`;
+const BODY  = `font-family:${SANS}; font-size:15px; line-height:24px; color:${K.body};`;
+const LABEL = `font-family:${SANS}; font-size:12px; line-height:16px; font-weight:600; color:${K.muted};`;
+const SMALL = `font-family:${SANS}; font-size:13px; line-height:20px; color:${K.muted};`;
 
 const SKILL_ROWS = [
   { key: 'listening', label: 'Listening' },
@@ -78,6 +96,28 @@ const SKILL_ROWS = [
   { key: 'speaking',  label: 'Speaking' },
 ] as const;
 
+// A table with no spacing, used for every block.
+const T = (inner: string, extra = '') =>
+  `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:separate;${extra}">${inner}</table>`;
+const gap = (h: number) => `<div style="height:${h}px; line-height:${h}px; font-size:0;">&nbsp;</div>`;
+
+// A progress bar. Table cells, not divs, so Outlook draws it too.
+const bar = (p: number, h = 4) => {
+  const w = Math.max(0, Math.min(100, p));
+  const cell = (width: string, colour: string) =>
+    `<td${width ? ` width="${width}"` : ''} bgcolor="${colour}" style="background:${colour}; height:${h}px; line-height:${h}px; font-size:0;">&nbsp;</td>`;
+  return T(`<tr>${w > 0 ? cell(`${w}%`, K.ink) : ''}${w < 100 ? cell('', K.track) : ''}</tr>`,
+    ` border-radius:${h}px; overflow:hidden;`);
+};
+
+// A section: a fine rule, a small grey label, then the content.
+const section = (label: string, inner: string) => `
+  ${gap(30)}
+  <p style="margin:0; border-top:1px solid ${K.line}; font-size:0; line-height:0;">&nbsp;</p>
+  ${gap(22)}
+  ${label ? `<p style="margin:0 0 16px; ${LABEL}">${label}</p>` : ''}
+  ${inner}`;
+
 export function buildResultEmail(data: ResultEmailData): { html: string; text: string } {
   const {
     studentName, assessmentName, weightPct, isAbsent,
@@ -86,92 +126,64 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
   const formative = data.formative ?? !(weightPct > 0);
   const perMax = maxPoints / 5;
   const hasSplit = scores.grammarOnly != null || scores.vocab != null;
-  const earnedStr = (Math.round((earnedWeight || 0) * 10) / 10).toFixed(1);
-  const intro = `I've finished grading your ${assessmentName} — here are your results.`;
+  // First name only: warmer, and it fits on one line on a phone.
+  const firstName = String(studentName || '').trim().split(/\s+/)[0] || 'there';
+  const weight = num(weightPct);
+  const earned = num(earnedWeight);
+  const intro = isAbsent
+    ? `Hello ${firstName}, this is a note about your ${assessmentName}.`
+    : `Hello ${firstName}, here are your ${assessmentName} results.`;
 
-  // ── PREHEADER ───────────────────────────────────────────────────────────
-  // The grey line the inbox shows next to the subject. Without one, clients
-  // scrape the greeting, so every result email previews as "Hello <name>, I've
-  // finished grading…". This puts the actual score there instead.
+  // ── PREHEADER: the grey line the inbox shows beside the subject ─────────
   const preheader = isAbsent
-    ? `${assessmentName} — recorded as absent.`
-    : `${assessmentName} — ${rawScore} out of ${maxPoints}.`;
+    ? `${assessmentName}: recorded as absent.`
+    : `${assessmentName}: ${rawScore} out of ${maxPoints}.`;
   const preheaderHtml =
-    `<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:#ffffff;">${esc(preheader)}</div>`;
+    `<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:${K.page};">${esc(preheader)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>`;
 
-  // ── HERO ────────────────────────────────────────────────────────────────
-  // Absence is an exception to flag, not a failure to condemn — it carries the
-  // same amber the portal uses for an absent record, rather than red.
-  const eyebrow = formative ? `${assessmentName} · Formative assessment` : assessmentName;
-  const heroHtml = isAbsent
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-         <td style="background:${C.warnTint}; border:1px solid ${C.warnLine}; border-radius:12px; padding:20px 22px;">
-           <p style="margin:0 0 8px; ${EYEBROW} color:${C.warn};">${esc(eyebrow)}</p>
-           <p style="margin:0; font-family:${SERIF}; font-size:28px; color:${C.ink};">Absent</p>
-           <p style="margin:10px 0 0; ${META}">${formative
-             ? `This was a formative assessment, so it doesn't count toward your term grade.`
-             : `Recorded as 0 for this assessment, which is ${esc(weightPct)}% of your term grade.`}</p>
-         </td></tr></table>`
-    : formative
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-         <td style="background:${C.sunken}; border:1px solid ${C.line}; border-radius:12px; padding:22px;">
-           <p style="margin:0 0 8px; ${EYEBROW} color:${C.ink3};">${esc(eyebrow)}</p>
-           <p style="margin:0; font-family:${SERIF}; font-size:28px; color:${C.ink}; letter-spacing:-0.015em;">${esc(rawScore)}<span style="font-size:18px; color:${C.ink3};"> / ${esc(maxPoints)}</span></p>
-           <p style="margin:10px 0 0; ${META}">This test is for practice and feedback. It doesn't count toward your term grade, so use the breakdown below to see where to focus.</p>
-         </td></tr></table>`
-    : `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-         <td style="background:${C.sunken}; border:1px solid ${C.line}; border-radius:12px; padding:22px;">
-           <p style="margin:0 0 8px; ${EYEBROW} color:${C.ink3};">${esc(assessmentName)}</p>
-           <p style="margin:0; font-family:${SERIF}; font-size:28px; color:${C.ink}; letter-spacing:-0.015em;">${esc(rawScore)}<span style="font-size:18px; color:${C.ink3};"> / ${esc(maxPoints)}</span>&nbsp; &middot; &nbsp;${earnedStr}%<span style="font-size:18px; color:${C.ink3};"> / ${esc(weightPct)}%</span></p>
-           <p style="margin:10px 0 0; ${META}">Your score, and how much it counts toward your final grade.</p>
-         </td></tr></table>`;
+  // ── THE RESULT ──────────────────────────────────────────────────────────
+  const tag = formative ? `${assessmentName} · Practice test` : assessmentName;
+  const heroHtml = isAbsent ? `
+    <p style="margin:0 0 6px; ${LABEL} color:${K.warn};">${esc(tag)}</p>
+    <p class="llm-big" style="margin:0; font-family:${SANS}; font-size:60px; line-height:64px; font-weight:700; letter-spacing:-0.03em; color:${K.ink};">Absent</p>
+    ${gap(14)}
+    <p style="margin:0; ${BODY}">${formative
+      ? `This was a practice test, so it does not count toward your term grade.`
+      : `This test is worth <strong style="color:${K.ink};">${esc(weight)} points</strong> of your term grade. Because you were absent, it counts as 0.`}</p>`
+  : `
+    <p style="margin:0 0 6px; ${LABEL}">${esc(tag)}</p>
+    <p class="llm-big" style="margin:0; font-family:${SANS}; font-size:84px; line-height:84px; font-weight:700; letter-spacing:-0.04em; color:${K.ink};">${esc(rawScore)}<span style="font-size:28px; letter-spacing:0; font-weight:500; color:${K.muted};">&nbsp;/${esc(maxPoints)}</span></p>
+    ${gap(14)}
+    <p style="margin:0; ${BODY}">${formative
+      ? `This test is for practice and feedback. It does not count toward your term grade, so use the breakdown below to see where to focus.`
+      : `Worth <strong style="color:${K.ink};">${esc(weight)} points</strong> of your term grade. You earned <strong style="color:${K.ink};">${esc(earned)}</strong>.`}</p>`;
 
-  // ── SKILL BARS ──────────────────────────────────────────────────────────
-  // Column widths are percentages, not pixels, so the rows scale down on a
-  // phone instead of squeezing the bar to nothing (label 30% · bar 54% · score
-  // 16%). On a narrow screen a long label or caption simply wraps.
-  //
-  // Grammar & Vocab is one part of the exam, so it stays ONE row with its
-  // combined score. When the record has the two halves, its bar is split down
-  // the middle — grammar on the left, vocabulary on the right, each filled to
-  // its own mark — with a small caption under each half.
-  const bar = (p: number) => {
-    const w = Math.max(0, Math.min(100, p));
-    return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-radius:999px; overflow:hidden;"><tr>${
-      w > 0 ? `<td width="${w}%" bgcolor="${C.accent}" style="height:6px; line-height:6px; font-size:0;">&nbsp;</td>` : ''}${
-      w < 100 ? `<td bgcolor="${C.line}" style="height:6px; line-height:6px; font-size:0;">&nbsp;</td>` : ''}</tr></table>`;
-  };
-  const LABEL_TD = `width="30%" valign="top" style="font-size:15px; line-height:18px; color:${C.ink2}; padding-right:8px;"`;
-  const SCORE_TD = `width="16%" align="right" valign="top" style="font-size:13px; line-height:18px; font-weight:600; color:${C.ink}; white-space:nowrap;"`;
-  const skillRow = (label: string, barCell: string, score: string) => `
-          <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-            <td ${LABEL_TD}>${esc(label)}</td>
-            <td width="54%" valign="top" style="padding:6px 12px 0 0;">${barCell}</td>
-            <td ${SCORE_TD}>${score}</td>
-          </tr></table>`;
+  // ── SKILL BREAKDOWN ─────────────────────────────────────────────────────
+  // Label left, score right, bar underneath. Grammar & Vocab is one part of
+  // the exam (one score), shown with its two halves side by side below.
   const half = (label: string, val: number, max: number) => `
-              <td width="50%" valign="top">
-                ${bar(pct(val, max))}
-                <p style="margin:5px 0 0; font-size:11px; line-height:14px; color:${C.ink3};">${esc(label)} ${esc(val)}/${esc(max)}</p>
-              </td>`;
-
-  const skillsHtml = isAbsent ? '' : `
-    <p style="margin:30px 0 14px; ${EYEBROW} color:${C.ink3};">Skill breakdown</p>
-    <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
-      ${SKILL_ROWS.map((row, i) => {
-        const val = (scores as any)[row.key] || 0;
-        const pad = i === SKILL_ROWS.length - 1 ? '0' : '12';
-        const score = `${esc(val)}/${esc(perMax)}`;
-        const cell = row.key === 'grammar' && hasSplit
-          ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-              ${half('Grammar', Number(scores.grammarOnly) || 0, perMax / 2)}
-              <td width="4" style="font-size:0; line-height:0;">&nbsp;</td>
-              ${half('Vocabulary', Number(scores.vocab) || 0, perMax / 2)}
-            </tr></table>`
-          : bar(pct(val, perMax));
-        return `<tr><td style="padding:0 0 ${pad}px;">${skillRow(row.label, cell, score)}</td></tr>`;
-      }).join('')}
-    </table>`;
+    <td width="48%" valign="top">
+      ${bar(pct(val, max))}
+      <p style="margin:6px 0 0; ${LABEL} font-weight:500;">${esc(label)} <span style="color:${K.ink};">${esc(val)}/${esc(max)}</span></p>
+    </td>`;
+  const skillsHtml = isAbsent ? '' : section('Skill breakdown', T(SKILL_ROWS.map((row, i) => {
+    const val = (scores as any)[row.key] || 0;
+    const under = row.key === 'grammar' && hasSplit
+      ? T(`<tr>
+          ${half('Grammar', Number(scores.grammarOnly) || 0, perMax / 2)}
+          <td width="4%" style="font-size:0; line-height:0;">&nbsp;</td>
+          ${half('Vocabulary', Number(scores.vocab) || 0, perMax / 2)}
+        </tr>`)
+      : bar(pct(val, perMax));
+    return `<tr><td style="padding:0 0 ${i === SKILL_ROWS.length - 1 ? 0 : 18}px;">
+      ${T(`<tr>
+        <td style="${BODY} color:${K.ink};">${esc(row.label)}</td>
+        <td align="right" style="${BODY} color:${K.ink}; font-weight:700; white-space:nowrap;">${esc(val)}<span style="color:${K.muted}; font-weight:500;">/${esc(perMax)}</span></td>
+      </tr>`)}
+      ${gap(8)}
+      ${under}
+    </td></tr>`;
+  }).join('')));
 
   // ── NARRATIVE (Term in Review / Progress So Far) ────────────────────────
   let narrativeHtml = '';
@@ -179,73 +191,106 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
   if (narrTrim) {
     const lines = narrTrim.split('\n').map(l => l.trim()).filter(Boolean);
     const headingRaw = lines[0] ? lines[0].replace(/\*\*/g, '') : '';
-    const bodyLines = lines.slice(1);
-    narrativeHtml = `
-      <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="padding:30px 0 0;">
-        <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-          <td style="background:${C.sunken}; border:1px solid ${C.line}; border-radius:12px; padding:22px 24px;">
-            ${headingRaw ? `<p style="margin:0 0 12px; ${HEADING}">${esc(headingRaw)}</p>` : ''}
-            ${bodyLines.map((l, i) => `<p style="margin:0 0 ${i === bodyLines.length - 1 ? '0' : '12'}px; ${BODY}">${boldMd(l)}</p>`).join('')}
-          </td>
-        </tr></table>
-      </td></tr></table>`;
+    // Group the lines: plain lines are paragraphs, "• " lines form a list.
+    const groups: { list: boolean; lines: string[] }[] = [];
+    lines.slice(1).forEach(l => {
+      const isItem = /^[•·]\s+/.test(l);
+      const text = isItem ? l.replace(/^[•·]\s+/, '') : l;
+      const prev = groups[groups.length - 1];
+      if (isItem && prev && prev.list) prev.lines.push(text);
+      else groups.push({ list: isItem, lines: [text] });
+    });
+    // Space between blocks, none after the last.
+    const inner = groups.map((g, gi) => {
+      const mb = gi === groups.length - 1 ? 0 : 14;
+      if (!g.list) return `<p style="margin:0 0 ${mb}px; ${BODY}">${boldMd(g.lines[0])}</p>`;
+      return `<div style="padding:0 0 ${mb}px;">${T(g.lines.map((l, i) => {
+        const pad = i === g.lines.length - 1 ? 0 : 6;
+        return `<tr>
+          <td width="16" valign="top" style="${BODY} color:${K.ink}; padding:0 0 ${pad}px;">&bull;</td>
+          <td valign="top" style="${BODY} padding:0 0 ${pad}px;">${boldMd(l)}</td>
+        </tr>`;
+      }).join(''))}</div>`;
+    }).join('');
+    narrativeHtml = section(esc(headingRaw), inner);
   }
 
   // ── INSTRUCTOR FEEDBACK ─────────────────────────────────────────────────
-  // Hairline rule above, serif heading, serif body — the teacher's own voice,
-  // set apart from the machine-generated blocks above it.
   const feedbackTrim = (feedback || '').trim();
-  const feedbackHtml = feedbackTrim ? `
-    <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-      <td style="padding:30px 0 0;">
-        <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
-          <tr><td style="border-top:1px solid ${C.line}; font-size:0; line-height:0; padding-bottom:22px;">&nbsp;</td></tr>
-          <tr><td>
-            <p style="margin:0 0 12px; ${HEADING}">A note from your instructor</p>
-            <p style="margin:0; font-family:${SERIF}; font-size:15px; line-height:1.75; color:${C.ink2};">${boldMd(feedbackTrim).replace(/\n/g, '<br>')}</p>
-          </td></tr>
-        </table>
-      </td></tr></table>` : '';
+  const feedbackHtml = feedbackTrim
+    ? section('A note from your instructor', `<p style="margin:0; ${BODY}">${boldMd(feedbackTrim).replace(/\n/g, '<br>')}</p>`)
+    : '';
 
-  // ── SIGNATURE ───────────────────────────────────────────────────────────
-  const signatureHtml = `
-    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse; margin-top:30px;">
-      <tr><td style="border-top:1px solid ${C.line}; font-size:0; line-height:0; padding-bottom:20px;">&nbsp;</td></tr>
-      <tr><td>
-        <p style="margin:0 0 6px; ${EYEBROW} color:${C.ink3};">Best regards</p>
-        <p style="margin:0 0 8px; font-family:${SERIF}; font-size:18px; color:${C.ink}; letter-spacing:-0.01em;">Dr. Chouit Abderraouf</p>
-        <p style="margin:2px 0; font-size:13px;"><a href="mailto:dr.chouit@litnlearn.com" style="color:${C.accent}; text-decoration:none;">dr.chouit@litnlearn.com</a></p>
-        <p style="margin:2px 0; font-size:13px;"><a href="https://litnlearn.com" style="color:${C.accent}; text-decoration:none;">litnlearn.com</a></p>
-      </td></tr>
-    </table>`;
+  // ── SIGNATURE: the accent line ──────────────────────────────────────────
+  const signatureHtml = section('Best regards', T(`<tr>
+    <td width="3" bgcolor="${K.accent}" style="background:${K.accent}; font-size:0; line-height:0;">&nbsp;</td>
+    <td style="padding:2px 0 2px 16px;">
+      <p style="margin:0; font-family:${SANS}; font-size:16px; line-height:22px; font-weight:700; color:${K.ink};">${esc(SIGNATURE.name)}</p>
+      <p style="margin:2px 0 0; font-family:${SANS}; font-size:14px; line-height:20px; color:${K.body};">${esc(SIGNATURE.role)}</p>
+      <p style="margin:2px 0 8px; ${SMALL}">${esc(SIGNATURE.credentials)}</p>
+      <p style="margin:0; ${SMALL}">
+        <a href="mailto:${esc(SIGNATURE.email)}" style="color:${K.accent}; text-decoration:none;">${esc(SIGNATURE.email)}</a>&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a href="https://${esc(SIGNATURE.site)}" style="color:${K.accent}; text-decoration:none;">${esc(SIGNATURE.site)}</a>
+      </p>
+    </td>
+  </tr>`) + `
+    ${gap(26)}
+    <p style="margin:0; ${SMALL} font-size:12px;">Questions about your results? Just reply to this email.</p>`);
 
-  const html = `<div style="background:${C.canvas}; padding:32px 12px; font-family:${SANS};">
+  // ── THE DOCUMENT ────────────────────────────────────────────────────────
+  const css = `
+    body { margin:0 !important; padding:0 !important; width:100% !important; }
+    a { color:${K.accent}; }
+    @media only screen and (max-width:480px) {
+      .llm-pad { padding:28px 20px 36px !important; }
+      .llm-big { font-size:68px !important; line-height:70px !important; }
+    }`;
+
+  const html = `<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>${esc(assessmentName)} results</title>
+<style>${css}</style>
+</head>
+<body style="margin:0; padding:0; background:${K.page};">
 ${preheaderHtml}
-<table role="presentation" cellpadding="0" cellspacing="0" align="center" width="600" style="max-width:600px; width:100%; margin:0 auto; background:${C.paper}; border:1px solid ${C.line}; border-radius:12px;">
-  <tr><td style="padding:36px 36px 40px;">
-    <p style="margin:0 0 6px; font-family:${SERIF}; font-size:28px; color:${C.ink}; letter-spacing:-0.015em; line-height:1.2;">Hello ${esc(studentName)},</p>
-    <p style="margin:0 0 26px; ${BODY}">${esc(intro)}</p>
-    ${heroHtml}
-    ${skillsHtml}
-    ${narrativeHtml}
-    ${feedbackHtml}
-    ${signatureHtml}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${K.page}" style="background:${K.page};">
+  <tr><td class="llm-pad" align="center" style="padding:40px 16px 48px;">
+    <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:560px; border-collapse:separate;">
+      <tr><td align="left">
+        <p style="margin:0; font-family:${SANS}; font-size:15px; line-height:20px; font-weight:700; color:${K.ink};">Lit &amp; Learn<span style="color:${K.accent};">.</span></p>
+        ${gap(40)}
+        <p style="margin:0 0 18px; ${BODY}">${esc(intro)}</p>
+        ${heroHtml}
+        ${skillsHtml}
+        ${narrativeHtml}
+        ${feedbackHtml}
+        ${signatureHtml}
+      </td></tr>
+    </table>
+    <!--[if mso]></td></tr></table><![endif]-->
   </td></tr>
 </table>
-</div>`;
+</body>
+</html>`;
 
   // ── PLAIN-TEXT ALTERNATIVE ──────────────────────────────────────────────
   const stripMd = (s: string) => s.replace(/\*\*/g, '');
   const t: string[] = [];
-  t.push(`Hello ${studentName},`, '', intro, '');
+  t.push(intro, '');
   if (isAbsent) {
     t.push(formative
-      ? `${assessmentName} (formative assessment): Absent. This test doesn't count toward your term grade.`
-      : `${assessmentName}: Absent (recorded as 0, ${weightPct}% of your term grade).`, '');
+      ? `${assessmentName} (practice test): Absent. This test does not count toward your term grade.`
+      : `${assessmentName}: Absent. This test is worth ${weight} points of your term grade and counts as 0.`, '');
   } else {
     t.push(formative
-      ? `${assessmentName} (formative assessment): ${rawScore}/${maxPoints}  ·  for practice and feedback, doesn't count toward your term grade.`
-      : `${assessmentName}: ${rawScore}/${maxPoints}  ·  counts as ${earnedStr}% of ${weightPct}% toward your final grade.`, '', 'Skill breakdown:');
+      ? `${assessmentName} (practice test): ${rawScore}/${maxPoints}. This test does not count toward your term grade.`
+      : `${assessmentName}: ${rawScore}/${maxPoints}. Worth ${weight} points of your term grade; you earned ${earned}.`, '', 'Skill breakdown:');
     SKILL_ROWS.forEach(row => {
       const val = (scores as any)[row.key] || 0;
       const halves = row.key === 'grammar' && hasSplit
@@ -256,7 +301,8 @@ ${preheaderHtml}
   }
   if (narrTrim) t.push(stripMd(narrTrim), '');
   if (feedbackTrim) t.push('A note from your instructor:', stripMd(feedbackTrim), '');
-  t.push('Best regards,', 'Dr. Chouit Abderraouf', 'dr.chouit@litnlearn.com', 'litnlearn.com');
+  t.push('Best regards,', SIGNATURE.name, SIGNATURE.role, SIGNATURE.credentials.replace(/ · /g, ', '),
+    `${SIGNATURE.email} · ${SIGNATURE.site}`, '', 'Questions about your results? Just reply to this email.');
   const text = t.join('\n');
 
   return { html, text };
