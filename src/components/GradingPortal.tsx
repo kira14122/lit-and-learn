@@ -776,9 +776,9 @@ export const GradingPortal: React.FC<{
         isAbsent, isFinal: isFinalSend, formative,
         rawScore: _t.totalPoints, maxPoints: Number(maxPoints)||0, earnedWeight: _t.earnedWeight,
         scores: { listening:Number(scoreListening)||0, grammar:Number(scoreGrammar)||0, ...gvSplit(), reading:Number(scoreReading)||0, writing:Number(scoreWriting)||0, speaking:Number(scoreSpeaking)||0 },
-        narrative, feedback: feedback||'Please review your scores carefully.',
+        narrative, feedback: feedback||'',
       });
-      const { error: emailError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject: isFinalSend ? 'Final Test Results & Your Term in Review' : `Official Assessment Grade: ${assessmentName}`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
+      const { error: emailError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject: `Your ${assessmentName} results`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
       if (emailError) throw new Error(emailError.message);
       showToast(`Grade recorded and emailed to ${selectedStudent.email}!`,'success');
     } catch {showToast('Grade recorded, but email failed.','error');}
@@ -805,9 +805,9 @@ export const GradingPortal: React.FC<{
         isAbsent: !!p.isAbsent, isFinal: isFinalRec, formative: pol.formative,
         rawScore: Number(p.totalPoints)||0, maxPoints: Number(p.maxPoints)||0, earnedWeight: pol.earned,
         scores: { listening:Number(p.listening)||0, grammar:Number(p.grammar)||0, ...splitOf(p), reading:Number(p.reading)||0, writing:Number(p.writing)||0, speaking:Number(p.speaking)||0 },
-        narrative, feedback: rec.feedback||'Please review your scores carefully.',
+        narrative, feedback: rec.feedback||'',
       });
-      const { error: resendError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject:`Official Assessment Grade: ${rec.assessment_name} (Resend)`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
+      const { error: resendError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject:`Your ${rec.assessment_name} results (resent)`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
       if (resendError) throw new Error(resendError.message);
       showToast(`Grade resent to ${selectedStudent.email}!`,'success');
     } catch {showToast('Failed to resend.','error');} finally {setIsSubmitting(false);}
@@ -829,9 +829,9 @@ export const GradingPortal: React.FC<{
         isAbsent: !!parsed.isAbsent, isFinal: isFinalRec, formative: pol.formative,
         rawScore: Number(parsed.totalPoints)||0, maxPoints: Number(parsed.maxPoints)||0, earnedWeight: pol.earned,
         scores: { listening:Number(parsed.listening)||0, grammar:Number(parsed.grammar)||0, ...splitOf(parsed), reading:Number(parsed.reading)||0, writing:Number(parsed.writing)||0, speaking:Number(parsed.speaking)||0 },
-        narrative, feedback: rec.feedback||'Please review your scores carefully.',
+        narrative, feedback: rec.feedback||'',
       });
-      const { error: sendError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject:`Official Assessment Grade: ${rec.assessment_name}`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
+      const { error: sendError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject:`Your ${rec.assessment_name} results`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
       if (sendError) throw new Error(sendError.message);
       parsed.emailed = true;
       // A record saved before the policy change still says 10%; store what it

@@ -9,10 +9,8 @@
 // If a lesson is not in the list, it cannot appear in the email.
 //
 // Shape, fixed:
-//   Hi <name>,
-//   <total>/<max> on the <test> — <weight>% of your term grade. Your <best>
-//   was <adverb> at <n>/<per>! <worst> (<n>/<per>) brought your score down, so
-//   please focus your review on:
+//   Your <best> was <adverb> at <n>/<per>! <worst> (<n>/<per>) brought your
+//   score down, so please focus your review on:
 //   • lesson
 //   • lesson
 //   <closing line>
@@ -28,6 +26,10 @@
 // to pass the line unnoticed — but it is 40% grammar, and that is what the
 // student needs to hear. When both halves are weak, the part is named whole.
 // A half can also be the student's best area ("Your vocabulary was perfect").
+//
+// No greeting and no score (Dec 2026): the email around this note already opens
+// with "Hello <name>," and shows the score and the term-grade share at the top,
+// so the note starts with what only the teacher can say.
 //
 // The weakest area is the DEFAULT, not a limit. The teacher can pick which
 // areas the email names (focusAreas) — grammar and writing, say — and the
@@ -97,9 +99,6 @@ export interface FeedbackPlan {
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const fmt = (n: number) => String(round1(n));
-// The weight always carries one decimal — "49.0%", never "49%" — matching how
-// it is written everywhere else in the portal and in the emails already sent.
-const pct1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
 
 // How the test is named in a sentence. "on the final", not "on the final test".
 const testPhrase = (name: string) =>
@@ -163,7 +162,7 @@ const pickClosing = (band: keyof typeof CLOSERS, seed: string): string => {
 
 export function buildFeedback(input: FeedbackInput): FeedbackPlan {
   const {
-    studentName, assessmentName, maxPoints, earnedWeight, scores,
+    studentName, assessmentName, maxPoints, scores,
     lessonsBySkill, selectedLessons, absent, notApplicable, movingUpTo, teacherNote,
   } = input;
 
@@ -246,30 +245,27 @@ export function buildFeedback(input: FeedbackInput): FeedbackPlan {
   if (notApplicable) {
     return plan({
       total, perSkill, strongest, weakest, flagged, auto, lessonPool, areas,
-      text: `Hi ${studentName},\nThe ${assessmentName} has been recorded as not applicable for you, so it does not count toward your term grade.`,
+      text: `The ${assessmentName} has been recorded as not applicable for you, so it does not count toward your term grade.`,
     });
   }
   if (absent) {
     return plan({
       total: 0, perSkill, strongest, weakest, flagged, auto, lessonPool, areas,
       text: input.formative
-        ? `Hi ${studentName},\nYou were absent for the ${assessmentName}. It doesn't count toward your term grade, but it is useful practice, so please come and see me if you would like to go over it.`
-        : `Hi ${studentName},\nYou were absent for the ${assessmentName}, so it is recorded as 0 for this test. Please come and see me so we can talk about making the work up.`,
+        ? `The test is still useful practice, so please come and see me if you would like to go over it.`
+        : `Please come and see me so we can talk about making the work up.`,
     });
   }
 
   // ── the normal email ───────────────────────────────────────────────────────
-  const lines: string[] = [`Hi ${studentName},`];
+  const lines: string[] = [];
 
-  let opening = input.formative
-    ? `${fmt(total)}/${maxPoints} on the ${testPhrase(assessmentName)}.`
-    : `${fmt(total)}/${maxPoints} on the ${testPhrase(assessmentName)} — ${pct1(earnedWeight)}% of your term grade.`;
-  if (teacherNote && teacherNote.trim()) opening += ` ${teacherNote.trim()}`;
-
+  // Your own line first, if there is one, then the best area.
   const adv = adverbFor(strongest.pct);
-  opening += adv === 'your best area'
-    ? ` Your ${strongest.short} was your strongest at ${fmt(strongest.value)}/${fmt(strongest.max)}.`
-    : ` Your ${strongest.short} was ${adv} at ${fmt(strongest.value)}/${fmt(strongest.max)}!`;
+  const praise = adv === 'your best area'
+    ? `Your ${strongest.short} was your strongest at ${fmt(strongest.value)}/${fmt(strongest.max)}.`
+    : `Your ${strongest.short} was ${adv} at ${fmt(strongest.value)}/${fmt(strongest.max)}!`;
+  let opening = teacherNote && teacherNote.trim() ? `${teacherNote.trim()} ${praise}` : praise;
 
   if (!weakest) {
     // Nothing to review, so say the one thing they could not work out alone:
