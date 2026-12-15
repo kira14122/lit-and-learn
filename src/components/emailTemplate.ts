@@ -131,9 +131,11 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
   const firstName = String(studentName || '').trim().split(/\s+/)[0] || 'there';
   const weight = num(weightPct);
   const earned = num(earnedWeight);
+  // The greeting is its own line, larger; the sentence sits under it.
+  const greeting = `Hello ${firstName},`;
   const intro = isAbsent
-    ? `Hello ${firstName}, this is a note about your ${assessmentName}.`
-    : `Hello ${firstName}, here are your ${assessmentName} results.`;
+    ? `You were absent for the ${assessmentName}.`
+    : `Thank you for your work on the ${assessmentName}. Here are your results.`;
 
   // ── PREHEADER: the grey line the inbox shows beside the subject ─────────
   const preheader = isAbsent
@@ -292,7 +294,8 @@ ${preheaderHtml}
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:560px; border-collapse:separate;">
       <tr><td align="left">
         ${letterheadHtml}
-        <p style="margin:0 0 18px; ${BODY}">${esc(intro)}</p>
+        <p style="margin:0 0 6px; font-family:${SANS}; font-size:22px; line-height:28px; font-weight:700; color:${K.ink};">${esc(greeting)}</p>
+        <p style="margin:0 0 22px; ${BODY}">${esc(intro)}</p>
         ${heroHtml}
         ${skillsHtml}
         ${narrativeHtml}
@@ -309,7 +312,7 @@ ${preheaderHtml}
   // ── PLAIN-TEXT ALTERNATIVE ──────────────────────────────────────────────
   const stripMd = (s: string) => s.replace(/\*\*/g, '');
   const t: string[] = [];
-  t.push(intro, '');
+  t.push(greeting, '', intro, '');
   if (isAbsent) {
     t.push(formative
       ? `${assessmentName} (practice test): Absent. This test does not count toward your term grade.`
