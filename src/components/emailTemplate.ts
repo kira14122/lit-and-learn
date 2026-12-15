@@ -71,7 +71,8 @@ const K = {
   warn:   '#B45309',   // the word "Absent" label
 };
 
-const SANS = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif`;
+const SANS  = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif`;
+const SERIF = `Georgia, 'Times New Roman', Times, serif`;   // only the ampersand in the letterhead
 
 const esc = (s: any): string => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -158,7 +159,6 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
   // A graded test: two figures side by side. The test score, and the share
   // of the term grade it earned out of the share it is worth (31% / 50%).
   : `
-    <p style="margin:0 0 12px; ${LABEL}">${esc(tag)}</p>
     ${T(`<tr>
       <td width="50%" valign="top" style="padding:0 12px 0 0;">
         <p class="llm-two" style="margin:0; font-family:${SANS}; font-size:56px; line-height:58px; font-weight:700; letter-spacing:-0.03em; color:${K.ink}; white-space:nowrap;">${esc(rawScore)}<span style="font-size:22px; letter-spacing:0; font-weight:500; color:${K.muted};">&nbsp;/${esc(maxPoints)}</span></p>
@@ -166,7 +166,7 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
       </td>
       <td width="50%" valign="top" style="padding:0 0 0 16px; border-left:1px solid ${K.line};">
         <p class="llm-two" style="margin:0; font-family:${SANS}; font-size:56px; line-height:58px; font-weight:700; letter-spacing:-0.03em; color:${K.ink}; white-space:nowrap;">${esc(earned)}%<span style="font-size:22px; letter-spacing:0; font-weight:500; color:${K.muted};">&nbsp;/${esc(weight)}%</span></p>
-        <p style="margin:8px 0 0; ${BODY} font-size:14px; line-height:20px;">Toward your term grade</p>
+        <p style="margin:8px 0 0; ${BODY} font-size:14px; line-height:20px;">Of your term grade</p>
       </td>
     </tr>`)}`;
 
@@ -248,6 +248,21 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
     ${gap(26)}
     <p style="margin:0; ${SMALL} font-size:12px;">Questions about your results? Just reply to this email.</p>`);
 
+  // ── LETTERHEAD ──────────────────────────────────────────────────────────
+  // The logo rebuilt in text: bold "Lit" and "Learn", an indigo italic serif
+  // ampersand, and a short indigo underline. No image, so nothing can be
+  // blocked, it is sharp on every screen, and there is no file to host.
+  const letterheadHtml = `
+    ${T(`<tr><td align="center">
+      <p style="margin:0; font-family:${SANS}; font-size:26px; line-height:32px; font-weight:800; letter-spacing:-0.01em; color:#141A33;">Lit <span style="font-family:${SERIF}; font-style:italic; font-weight:normal; font-size:30px; color:${K.accent};">&amp;</span> Learn</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:6px auto 0;"><tr>
+        <td width="132" height="3" bgcolor="${K.accent}" style="background:${K.accent}; width:132px; height:3px; line-height:3px; font-size:0; border-radius:3px;">&nbsp;</td>
+      </tr></table>
+    </td></tr>`)}
+    ${gap(24)}
+    <p style="margin:0; border-top:1px solid ${K.line}; font-size:0; line-height:0;">&nbsp;</p>
+    ${gap(30)}`;
+
   // ── THE DOCUMENT ────────────────────────────────────────────────────────
   const css = `
     body { margin:0 !important; padding:0 !important; width:100% !important; }
@@ -276,8 +291,7 @@ ${preheaderHtml}
     <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:560px; border-collapse:separate;">
       <tr><td align="left">
-        <p style="margin:0; font-family:${SANS}; font-size:15px; line-height:20px; font-weight:700; color:${K.ink};">Lit &amp; Learn<span style="color:${K.accent};">.</span></p>
-        ${gap(40)}
+        ${letterheadHtml}
         <p style="margin:0 0 18px; ${BODY}">${esc(intro)}</p>
         ${heroHtml}
         ${skillsHtml}
@@ -303,7 +317,7 @@ ${preheaderHtml}
   } else {
     t.push(formative
       ? `${assessmentName} (practice test): ${rawScore}/${maxPoints}. This test does not count toward your term grade.`
-      : `${assessmentName}: ${rawScore}/${maxPoints}. Toward your term grade: ${earned}% out of ${weight}%.`, '', 'Skill breakdown:');
+      : `${assessmentName}: ${rawScore}/${maxPoints}. ${earned}% of your term grade, out of ${weight}%.`, '', 'Skill breakdown:');
     SKILL_ROWS.forEach(row => {
       const val = (scores as any)[row.key] || 0;
       const halves = row.key === 'grammar' && hasSplit
