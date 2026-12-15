@@ -149,14 +149,26 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
     ${gap(14)}
     <p style="margin:0; ${BODY}">${formative
       ? `This was a practice test, so it does not count toward your term grade.`
-      : `This test is worth <strong style="color:${K.ink};">${esc(weight)} points</strong> of your term grade. Because you were absent, it counts as 0.`}</p>`
-  : `
+      : `This test is worth <strong style="color:${K.ink};">${esc(weight)}%</strong> of your term grade. Because you were absent, it counts as 0%.`}</p>`
+  : formative ? `
     <p style="margin:0 0 6px; ${LABEL}">${esc(tag)}</p>
     <p class="llm-big" style="margin:0; font-family:${SANS}; font-size:84px; line-height:84px; font-weight:700; letter-spacing:-0.04em; color:${K.ink};">${esc(rawScore)}<span style="font-size:28px; letter-spacing:0; font-weight:500; color:${K.muted};">&nbsp;/${esc(maxPoints)}</span></p>
     ${gap(14)}
-    <p style="margin:0; ${BODY}">${formative
-      ? `This test is for practice and feedback. It does not count toward your term grade, so use the breakdown below to see where to focus.`
-      : `Worth <strong style="color:${K.ink};">${esc(weight)} points</strong> of your term grade. You earned <strong style="color:${K.ink};">${esc(earned)}</strong>.`}</p>`;
+    <p style="margin:0; ${BODY}">This test is for practice and feedback. It does not count toward your term grade, so use the breakdown below to see where to focus.</p>`
+  // A graded test: two figures side by side. The test score, and the share
+  // of the term grade it earned out of the share it is worth (31% / 50%).
+  : `
+    <p style="margin:0 0 12px; ${LABEL}">${esc(tag)}</p>
+    ${T(`<tr>
+      <td width="50%" valign="top" style="padding:0 12px 0 0;">
+        <p class="llm-two" style="margin:0; font-family:${SANS}; font-size:56px; line-height:58px; font-weight:700; letter-spacing:-0.03em; color:${K.ink}; white-space:nowrap;">${esc(rawScore)}<span style="font-size:22px; letter-spacing:0; font-weight:500; color:${K.muted};">&nbsp;/${esc(maxPoints)}</span></p>
+        <p style="margin:8px 0 0; ${BODY} font-size:14px; line-height:20px;">Your test score</p>
+      </td>
+      <td width="50%" valign="top" style="padding:0 0 0 16px; border-left:1px solid ${K.line};">
+        <p class="llm-two" style="margin:0; font-family:${SANS}; font-size:56px; line-height:58px; font-weight:700; letter-spacing:-0.03em; color:${K.ink}; white-space:nowrap;">${esc(earned)}%<span style="font-size:22px; letter-spacing:0; font-weight:500; color:${K.muted};">&nbsp;/${esc(weight)}%</span></p>
+        <p style="margin:8px 0 0; ${BODY} font-size:14px; line-height:20px;">Toward your term grade</p>
+      </td>
+    </tr>`)}`;
 
   // ── SKILL BREAKDOWN ─────────────────────────────────────────────────────
   // Label left, score right, bar underneath. Grammar & Vocab is one part of
@@ -243,6 +255,7 @@ export function buildResultEmail(data: ResultEmailData): { html: string; text: s
     @media only screen and (max-width:480px) {
       .llm-pad { padding:28px 20px 36px !important; }
       .llm-big { font-size:68px !important; line-height:70px !important; }
+      .llm-two { font-size:40px !important; line-height:44px !important; }
     }`;
 
   const html = `<!DOCTYPE html>
@@ -286,11 +299,11 @@ ${preheaderHtml}
   if (isAbsent) {
     t.push(formative
       ? `${assessmentName} (practice test): Absent. This test does not count toward your term grade.`
-      : `${assessmentName}: Absent. This test is worth ${weight} points of your term grade and counts as 0.`, '');
+      : `${assessmentName}: Absent. This test is worth ${weight}% of your term grade and counts as 0%.`, '');
   } else {
     t.push(formative
       ? `${assessmentName} (practice test): ${rawScore}/${maxPoints}. This test does not count toward your term grade.`
-      : `${assessmentName}: ${rawScore}/${maxPoints}. Worth ${weight} points of your term grade; you earned ${earned}.`, '', 'Skill breakdown:');
+      : `${assessmentName}: ${rawScore}/${maxPoints}. Toward your term grade: ${earned}% out of ${weight}%.`, '', 'Skill breakdown:');
     SKILL_ROWS.forEach(row => {
       const val = (scores as any)[row.key] || 0;
       const halves = row.key === 'grammar' && hasSplit

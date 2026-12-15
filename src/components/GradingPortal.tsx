@@ -955,7 +955,9 @@ export const GradingPortal: React.FC<{
         </div>
         <button onClick={()=>{setShowEmailPreview(false);setPendingSendRecord(null);}} style={{background:'#F1F5F9',border:'none',width:'36px',height:'36px',borderRadius:'50%',cursor:'pointer',fontSize:'1.1rem',color:'#64748B'}}>✕</button>
       </div>
-      <div style={{overflowY:'auto',flexGrow:1}} dangerouslySetInnerHTML={{__html: previewHtml}} />
+      {/* The email is a full HTML document. In its own frame the portal's fonts
+          and styles cannot reach it, so this shows what the student will see. */}
+      <iframe title="Email preview" srcDoc={previewHtml} style={{flexGrow:1,width:'100%',height:'62vh',border:'none',display:'block',background:'#fff'}} />
       <div style={{padding:'20px 28px',borderTop:'1px solid #E2E8F0',display:'flex',gap:'12px',justifyContent:'flex-end'}}>
         <button onClick={()=>{setShowEmailPreview(false);setPendingSendRecord(null);}} style={{padding:'12px 24px',background:'#F1F5F9',color:'#475569',border:'none',borderRadius:'12px',fontWeight:'600',cursor:'pointer'}}>Cancel</button>
         <button onClick={()=>{const _p=pr;setShowEmailPreview(false);setPendingSendRecord(null);_p?handleSendRecord(_p):submitGrade();}} disabled={isSubmitting} style={{padding:'12px 24px',background:'#10B981',color:'#fff',border:'none',borderRadius:'12px',fontWeight:'600',cursor:'pointer',boxShadow:'0 4px 12px rgba(16,185,129,0.2)'}}>
