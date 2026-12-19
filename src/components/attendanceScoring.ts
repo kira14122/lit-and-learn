@@ -79,6 +79,29 @@ export function todayInNewYork(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
 
+// ---- Class names ----
+// The level each class is, chosen in the portal's Settings and stored in
+// attendance_settings under 'classes'. Every page builds the class name from
+// it, so changing level is one setting, not a code change.
+export type ClassType = "weekday" | "weekend";
+export interface ClassLevels { weekday: string; weekend: string; }
+export const LEVEL_OPTIONS = ["Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6", "Level 7", "Level 8", "Business English"];
+export const DEFAULT_LEVELS: ClassLevels = { weekday: "Level 4", weekend: "Level 4" };
+
+export function normaliseLevels(raw: any): ClassLevels {
+  const pick = (v: any, d: string) => (typeof v === "string" && v.trim() ? v.trim() : d);
+  return { weekday: pick(raw?.weekday, DEFAULT_LEVELS.weekday), weekend: pick(raw?.weekend, DEFAULT_LEVELS.weekend) };
+}
+const PART: Record<ClassType, string> = { weekday: "Morning", weekend: "Weekend" };
+/** "Level 5 · Morning". Before the levels have loaded, just "Morning class". */
+export function classTitle(levels: ClassLevels | null, c: ClassType): string {
+  return levels ? `${levels[c]} · ${PART[c]}` : `${PART[c]} class`;
+}
+/** For the printed sheets' "Class Level" box: "Level 5" -> "5". */
+export function levelShort(levels: ClassLevels, c: ClassType): string {
+  return levels[c].replace(/^Level\s+/i, "");
+}
+
 /** Sessions a class runs each meeting day. */
 export function sessionsOf(classType: "weekday" | "weekend"): string[] {
   return classType === "weekday" ? ["single"] : ["morning", "afternoon"];

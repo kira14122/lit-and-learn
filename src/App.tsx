@@ -20,6 +20,7 @@ import { MobileNav } from './components/MobileNav';
 import { AboutPage } from './components/AboutPage';
 import { CheckInPage } from './components/CheckInPage';
 import { CheckInDisplay } from './components/CheckInDisplay';
+import { EligibilityPage } from './components/EligibilityPage';
 import LitLearnLogo, { SerifAmp } from './components/LitLearnLogo';
 import { SignedIn, SignedOut, SignInButton, UserButton, useAuth, useUser } from '@clerk/clerk-react'; 
 import { getSupabaseClient } from './supabaseClient'; 
@@ -137,6 +138,7 @@ function LitAndLearnMain() {
   const location = useLocation();
 
   const isCheckInRoute = location.pathname.startsWith('/checkin');
+  const isEligibilityRoute = location.pathname.startsWith('/eligibility');
   const isDisplayRoute = location.pathname.startsWith('/display');
   const isPlayRoute = location.pathname.startsWith('/play');
   const isExamRoute = location.pathname.startsWith('/exam');
@@ -625,6 +627,12 @@ function LitAndLearnMain() {
       {isCheckInRoute ? (
         <Routes>
           <Route path="/checkin" element={<CheckInPage />} />
+        </Routes>
+      ) : isEligibilityRoute ? (
+        // Students' exam eligibility page: a page of its own, like check-in,
+        // with no site menu or search bar.
+        <Routes>
+          <Route path="/eligibility" element={<EligibilityPage />} />
         </Routes>
       ) : isDisplayRoute ? (
         <Routes>

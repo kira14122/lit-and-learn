@@ -1,0 +1,330 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { getSupabaseClient } from '../supabaseClient';
+import {
+  normaliseSchedule, normaliseLevels, classTitle, todayInNewYork,
+  type ClassLevels, type ClassType,
+} from './attendanceScoring';
+import { eligibilityFor, currentExam, type Exam, type Closure } from './attendanceEligibility';
+
+// Public, no-login page where a student checks their own exam eligibility.
+// Mounted at /eligibility, outside the app chrome and any Clerk gate, like
+// /checkin. Works in class and at home.
+//
+// A student picks their name and types their private 6-digit code. Supabase
+// checks the code (attendance_my_eligibility) and only then returns that one
+// student's attendance. Five wrong codes lock the name for an hour.
+//
+// The code slip's QR opens /eligibility?s=<student>&k=<code>, which goes
+// straight to the result. The phone then remembers the student (unless they
+// untick "Remember me"), and the code is taken out of the address bar.
+//
+// The answer comes from eligibilityFor(), the same calculation as the
+// teacher's Exams tab, so the two can never disagree.
+
+const INDIGO = '#4F46E5';
+const STORE_KEY = 'll_eligibility_me';           // { s: studentId, k: code } on this phone
+
+interface RosterRow { id: string; name: string; section: number; classType: ClassType; }
+interface Result {
+  name: string; classType: ClassType; section: number;
+  exam: Exam | null;
+  credited: number; short: number; eligible: boolean; ended: boolean;
+  daysLeft: number; notStarted: boolean;
+}
+
+const fmtDays = (n: number) => (n % 1 ? n.toFixed(1) : String(n));
+const plural = (n: number, one: string, many: string) => `${fmtDays(n)} ${n === 1 ? one : many}`;
+const prettyDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+
+function readStore(): { s: string; k: string } | null {
+  try { const r = localStorage.getItem(STORE_KEY); const v = r ? JSON.parse(r) : null; return v?.s && v?.k ? v : null; } catch { return null; }
+}
+function writeStore(v: { s: string; k: string } | null) {
+  try { v ? localStorage.setItem(STORE_KEY, JSON.stringify(v)) : localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
+}
+
+const s: Record<string, any> = {
+  page: { fontFamily: '"Fredoka", sans-serif', background: 'linear-gradient(180deg, #EEF2FF 0%, #F3F6F8 220px)', minHeight: '100vh', color: '#0F172A', padding: '28px 16px 64px', boxSizing: 'border-box' },
+  wrap: { maxWidth: 560, margin: '0 auto' },
+  head: { textAlign: 'center', marginBottom: 20 },
+  kicker: { display: 'inline-block', background: '#fff', color: INDIGO, border: '1px solid #E0E7FF', borderRadius: 9999, padding: '5px 14px', fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.5px', textTransform: 'uppercase' as const, marginBottom: 12 },
+  title: { fontSize: '1.75rem', fontWeight: 600, letterSpacing: '-0.5px', margin: '0 0 4px' },
+  sub: { color: '#3F4C63', fontSize: '0.98rem', margin: 0, lineHeight: 1.5 },
+  card: { background: '#fff', borderRadius: 20, padding: '28px 22px', color: '#3F4C63', boxShadow: '0 12px 40px -18px rgba(15,23,42,0.18)' },
+  filterRow: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' as const, marginBottom: 12 },
+  chip: (active: boolean) => ({
+    fontFamily: 'inherit', cursor: 'pointer', borderRadius: 9999, padding: '9px 18px', fontWeight: 600, fontSize: '0.92rem',
+    background: active ? INDIGO : '#fff', color: active ? '#fff' : '#3F4C63', border: active ? 'none' : '1px solid #E2E8F0',
+  }),
+  search: { fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' as const, border: '1px solid #E2E8F0', borderRadius: 14, padding: '14px 16px', fontSize: '1.05rem', color: '#0F172A', background: '#fff', marginBottom: 12 },
+  list: { background: '#fff', border: '1px solid #EEF2F7', borderRadius: 20, overflow: 'hidden', boxShadow: '0 12px 40px -18px rgba(15,23,42,0.18)' },
+  row: { width: '100%', textAlign: 'left' as const, fontFamily: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, background: '#fff', border: 'none', borderBottom: '1px solid #F1F5F9', padding: '16px 18px' },
+  rowName: { fontWeight: 600, fontSize: '1.05rem', color: '#0F172A' },
+  sTag: { display: 'inline-block', background: '#EEF2F7', color: '#3F4C63', borderRadius: 6, padding: '1px 7px', fontSize: '0.72rem', fontWeight: 700, marginLeft: 8, verticalAlign: 'middle' },
+  hint: { marginLeft: 'auto', color: '#64748B', fontSize: '0.88rem', whiteSpace: 'nowrap' as const },
+  bigName: { fontSize: '1.45rem', fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.3px', textAlign: 'center' as const, color: '#0F172A' },
+  codeInput: { fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' as const, border: '2px solid #C7D2FE', borderRadius: 16, padding: '16px', fontSize: '2rem', fontWeight: 600, letterSpacing: '0.35em', textAlign: 'center' as const, color: '#0F172A', background: '#fff', margin: '18px 0 12px' },
+  primary: { fontFamily: 'inherit', width: '100%', background: INDIGO, color: '#fff', border: 'none', borderRadius: 14, padding: '17px', fontWeight: 600, fontSize: '1.1rem', cursor: 'pointer', boxShadow: '0 10px 24px -8px rgba(79,70,229,0.5)' },
+  secondary: { fontFamily: 'inherit', width: '100%', background: '#fff', color: '#3F4C63', border: '1px solid #E2E8F0', borderRadius: 14, padding: '15px', fontWeight: 600, fontSize: '1rem', cursor: 'pointer', marginTop: 10 },
+  error: { background: '#FEF2F2', color: '#B91C1C', borderRadius: 12, padding: '12px 14px', fontSize: '0.95rem', lineHeight: 1.5, marginBottom: 12, textAlign: 'center' as const },
+  info: { background: '#EEF2FF', color: '#3730A3', borderRadius: 12, padding: '12px 14px', fontSize: '0.95rem', lineHeight: 1.5, marginBottom: 12, textAlign: 'center' as const },
+  small: { fontSize: '0.9rem', color: '#64748B', lineHeight: 1.6, margin: '14px 0 0', textAlign: 'center' as const },
+};
+
+const TONE = {
+  eligible: { bg: '#ECFDF5', fg: '#047857', bar: '#059669', word: 'Eligible' },
+  notYet:   { bg: '#FFFBEB', fg: '#B45309', bar: '#D97706', word: 'Not yet' },
+  no:       { bg: '#FEF2F2', fg: '#B91C1C', bar: '#DC2626', word: 'Not eligible' },
+};
+
+export function EligibilityPage() {
+  const supabase = getSupabaseClient();              // no token -> anonymous/public
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  const askedClass = params.get('c') === 'weekend' ? 'weekend' : params.get('c') === 'weekday' ? 'weekday' : null;
+
+  const [view, setView] = useState<'loading' | 'pick' | 'code' | 'result'>('loading');
+  const [levels, setLevels] = useState<ClassLevels | null>(null);
+  const [roster, setRoster] = useState<RosterRow[]>([]);
+  const [classType, setClassType] = useState<ClassType>(askedClass || 'weekday');
+  const [section, setSection] = useState<1 | 2>(1);
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<RosterRow | null>(null);
+  const [code, setCode] = useState('');
+  const [remember, setRemember] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [result, setResult] = useState<Result | null>(null);
+  const [me, setMe] = useState<{ s: string; k: string } | null>(null);
+
+  // Asks Supabase. Returns true when the code matched.
+  const check = useCallback(async (studentId: string, k: string, keep: boolean, fromMemory = false): Promise<boolean> => {
+    setBusy(true); setError('');
+    const { data, error: err } = await supabase.rpc('attendance_my_eligibility', { p_student: studentId, p_code: k });
+    setBusy(false);
+    if (err || !data) { setError('Something went wrong. Please check your internet and try again.'); return false; }
+    if (data.status === 'locked') {
+      setError('Too many wrong codes. Please wait one hour and try again, or ask your teacher for help.');
+      if (fromMemory) { writeStore(null); setView('pick'); }
+      return false;
+    }
+    if (data.status !== 'ok') {
+      if (fromMemory) {
+        // The teacher has made a new code, or the student was archived.
+        writeStore(null); setMe(null);
+        setNotice('Your code has changed. Please choose your name and type your new code.');
+        setView('pick');
+      } else {
+        const left = typeof data.left === 'number' ? data.left : null;
+        setError(left === null
+          ? 'That code does not match. Please check your slip and try again.'
+          : left > 0
+          ? `That code does not match. Please check your slip and try again. ${left} ${left === 1 ? 'try' : 'tries'} left.`
+          : 'That code does not match. Too many wrong codes: please wait one hour, or ask your teacher for help.');
+      }
+      return false;
+    }
+
+    const settings = data.settings || {};
+    const schedule = normaliseSchedule(settings.schedule);
+    const cal = settings.calendar || {};
+    const legacy = ((settings.no_class_days?.dates as string[]) || []).map(d => ({ from: d, to: d, label: 'No class' }));
+    const closures: Closure[] = [...(Array.isArray(cal.closures) ? cal.closures : []), ...legacy];
+    const exams: Exam[] = Array.isArray(settings.exams?.list) ? settings.exams.list : [];
+    setLevels(normaliseLevels(settings.classes));
+    const st = data.student;
+    const ct: ClassType = st.classType === 'weekend' ? 'weekend' : 'weekday';
+    const today = todayInNewYork();
+    const exam = currentExam(exams, ct, today);
+    let r: Result = { name: st.name, classType: ct, section: st.section ?? 1, exam, credited: 0, short: 0, eligible: false, ended: false, daysLeft: 0, notStarted: false };
+    if (exam) {
+      const e = eligibilityFor(exam, [{ id: String(st.id), enrolledFrom: st.enrolledFrom || undefined }], data.logs || [], { classType: ct, schedule, closures, today });
+      const row = e.rows[0];
+      r = { ...r, credited: row.credited, short: row.short, eligible: row.eligible, ended: e.ended, daysLeft: e.daysLeft.length, notStarted: today < exam.from };
+    }
+    setResult(r);
+    const mine = { s: studentId, k };
+    if (keep) writeStore(mine);
+    setMe(mine);
+    setNotice('');
+    setView('result');
+    return true;
+  }, []);
+
+  // First load: the class names and the list of names, then go straight to
+  // the result if this phone (or the slip's QR) already says who it is.
+  useEffect(() => {
+    (async () => {
+      const { data: clsRow } = await supabase.from('attendance_settings').select('value').eq('key', 'classes').maybeSingle();
+      setLevels(normaliseLevels(clsRow?.value));
+      const { data: rows } = await supabase.from('attendance_students')
+        .select('id, name, section, class_type').eq('active', true).in('class_type', ['weekday', 'weekend'])
+        .order('name', { ascending: true });
+      setRoster((rows || []).map((r: any) => ({ id: String(r.id), name: r.name, section: r.section ?? 1, classType: r.class_type })));
+
+      const qs = params.get('s'), qk = params.get('k');
+      if (qs && qk) {
+        // From the slip's QR. Take the code out of the address bar at once.
+        try { window.history.replaceState(null, '', window.location.pathname + (askedClass ? `?c=${askedClass}` : '')); } catch { /* ignore */ }
+        if (await check(qs, qk, true)) return;
+        setView('pick'); return;
+      }
+      const saved = readStore();
+      if (saved && await check(saved.s, saved.k, true, true)) return;
+      setView('pick');
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const forget = () => {
+    writeStore(null); setMe(null); setResult(null); setPicked(null); setCode(''); setError(''); setNotice(''); setView('pick');
+  };
+
+  const hasWeekend = roster.some(r => r.classType === 'weekend');
+  const q = query.trim().toLowerCase();
+  const visible = roster.filter(r => {
+    if (q) return r.name.toLowerCase().includes(q);
+    return r.classType === classType && r.section === section;
+  });
+  const digits = code.replace(/\D/g, '').slice(0, 6);
+
+  const header = (title: string, sub?: string) => (
+    <header style={s.head}>
+      <span style={s.kicker}>Exam eligibility</span>
+      <h1 style={s.title}>{title}</h1>
+      {sub && <p style={s.sub}>{sub}</p>}
+    </header>
+  );
+
+  return (
+    <div style={s.page}>
+      <div style={s.wrap}>
+        {view === 'loading' && (<>{header('Exam eligibility')}<div style={{ ...s.card, textAlign: 'center' }}>Loading…</div></>)}
+
+        {/* ── 1. Choose your name ─────────────────────────────────────── */}
+        {view === 'pick' && (
+          <>
+            {header('Can I take the exam?', 'Find your name, then type your private code.')}
+            {notice && <div style={s.info}>{notice}</div>}
+            {error && <div style={s.error}>{error}</div>}
+            {hasWeekend && !askedClass && (
+              <div style={s.filterRow}>
+                {(['weekday', 'weekend'] as const).map(c => (
+                  <button key={c} style={s.chip(classType === c)} onClick={() => { setClassType(c); setQuery(''); }}>{classTitle(levels, c)}</button>
+                ))}
+              </div>
+            )}
+            <div style={s.filterRow}>
+              <button style={s.chip(section === 1)} onClick={() => { setSection(1); setQuery(''); }}>Section 1</button>
+              <button style={s.chip(section === 2)} onClick={() => { setSection(2); setQuery(''); }}>Section 2</button>
+            </div>
+            <input style={s.search} placeholder="Search your name…" value={query} onChange={e => setQuery(e.target.value)} />
+            <div style={s.list}>
+              {visible.length === 0 && (
+                <div style={{ padding: '22px 18px', color: '#64748B', textAlign: 'center' }}>
+                  {q ? 'No match. Try fewer letters.' : `No names in Section ${section}. Try the other section.`}
+                </div>
+              )}
+              {visible.map(r => (
+                <button key={r.id} style={s.row} onClick={() => { setPicked(r); setCode(''); setError(''); setNotice(''); setView('code'); }}>
+                  <span>
+                    <span style={s.rowName}>{r.name}</span>
+                    <span style={s.sTag}>S{r.section}</span>
+                  </span>
+                  <span style={s.hint}>this is me ›</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* ── 2. Type your code ───────────────────────────────────────── */}
+        {view === 'code' && picked && (
+          <>
+            {header('Type your code')}
+            <div style={s.card}>
+              <p style={s.bigName}>{picked.name}</p>
+              <p style={{ ...s.sub, textAlign: 'center' }}>{classTitle(levels, picked.classType)} · Section {picked.section}</p>
+              <input
+                style={s.codeInput} value={digits} autoFocus
+                inputMode="numeric" pattern="[0-9]*" autoComplete="off" maxLength={7}
+                placeholder="000000" aria-label="Your 6-digit code"
+                onChange={e => { setCode(e.target.value); setError(''); }}
+                onKeyDown={e => { if (e.key === 'Enter' && digits.length === 6 && !busy) check(picked.id, digits, remember); }}
+              />
+              {error && <div style={s.error}>{error}</div>}
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: '0.95rem', color: '#3F4C63', margin: '0 0 16px', cursor: 'pointer' }}>
+                <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} style={{ width: 18, height: 18 }} />
+                Remember me on this phone
+              </label>
+              <button style={{ ...s.primary, opacity: digits.length === 6 && !busy ? 1 : 0.5 }}
+                disabled={digits.length !== 6 || busy}
+                onClick={() => check(picked.id, digits, remember)}>
+                {busy ? 'Checking…' : 'Check my eligibility'}
+              </button>
+              <button style={s.secondary} onClick={() => { setPicked(null); setError(''); setView('pick'); }}>That's not me — go back</button>
+              <p style={s.small}>Your code is on the paper slip from your teacher. Lost it? Ask your teacher for a new one.</p>
+            </div>
+          </>
+        )}
+
+        {/* ── 3. The answer ───────────────────────────────────────────── */}
+        {view === 'result' && result && (
+          <>
+            {header(result.name, `${classTitle(levels, result.classType)} · Section ${result.section}`)}
+            {!result.exam ? (
+              <div style={{ ...s.card, textAlign: 'center' }}>
+                <p style={{ fontSize: '1.15rem', fontWeight: 600, color: '#0F172A', margin: '0 0 8px' }}>No exam yet</p>
+                <p style={{ margin: 0, lineHeight: 1.6 }}>Your teacher has not set up the next exam yet. Please check again later.</p>
+              </div>
+            ) : (() => {
+              const ex = result.exam!;
+              const tone = result.eligible ? TONE.eligible : result.ended ? TONE.no : TONE.notYet;
+              const pct = Math.min(100, ex.minDays > 0 ? (result.credited / ex.minDays) * 100 : 100);
+              const message = result.eligible
+                ? <>You have enough attendance to take the <strong>{ex.name}</strong>.</>
+                : result.ended
+                ? <>You did not reach the minimum attendance for the <strong>{ex.name}</strong>. Please speak to your teacher.</>
+                : result.daysLeft >= result.short
+                ? <>You need <strong>{plural(result.short, 'more day', 'more days')}</strong>. There {result.daysLeft === 1 ? 'is' : 'are'} {plural(result.daysLeft, 'class day', 'class days')} left before the {ex.name}.</>
+                : <>You need <strong>{plural(result.short, 'more day', 'more days')}</strong>, but only {plural(result.daysLeft, 'class day is', 'class days are')} left. Please speak to your teacher about a make-up class.</>;
+              return (
+                <div style={s.card}>
+                  <p style={{ margin: '0 0 10px', fontSize: '0.8rem', fontWeight: 700, letterSpacing: '0.5px', textTransform: 'uppercase', color: '#64748B', textAlign: 'center' }}>{ex.name}</p>
+                  <div style={{ background: tone.bg, color: tone.fg, borderRadius: 16, padding: '18px 16px', textAlign: 'center', marginBottom: 16 }}>
+                    <div style={{ fontSize: '2rem', fontWeight: 700, lineHeight: 1.1 }}>{tone.word}</div>
+                  </div>
+                  <p style={{ margin: '0 0 18px', fontSize: '1.05rem', lineHeight: 1.6, color: '#0F172A', textAlign: 'center' }}>{message}</p>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6, fontSize: '0.95rem' }}>
+                    <span style={{ color: '#3F4C63' }}>Your attendance</span>
+                    <span style={{ fontWeight: 700, color: '#0F172A' }}>{plural(result.credited, 'day', 'days')} · {fmtDays(ex.minDays)} needed</span>
+                  </div>
+                  <div style={{ height: 12, background: '#EEF0F6', borderRadius: 9999, overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: tone.bar, borderRadius: 9999 }} />
+                  </div>
+
+                  <p style={s.small}>
+                    {result.notStarted
+                      ? <>Counting starts on {prettyDate(ex.from)} and ends on {prettyDate(ex.to)}.</>
+                      : <>Counting class days from {prettyDate(ex.from)} to {prettyDate(ex.to)}.</>}
+                    <br />A late arrival counts as half a day. A make-up class counts as a full day.
+                  </p>
+                </div>
+              );
+            })()}
+
+            {error && <div style={{ ...s.error, marginTop: 12 }}>{error}</div>}
+            <button style={{ ...s.secondary, marginTop: 16 }} disabled={busy} onClick={() => me && check(me.s, me.k, Boolean(readStore()))}>
+              {busy ? 'Checking…' : 'Check again'}
+            </button>
+            <button style={s.secondary} onClick={forget}>Not you? Use a different name</button>
+            <p style={s.small}>Your code is private. Please do not share it.</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default EligibilityPage;

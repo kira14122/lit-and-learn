@@ -1,35 +1,42 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QRCodeSVG } from 'qrcode.react';
 import { getSupabaseClient } from '../supabaseClient';
 import {
   scoreSession, meetingDays, sessionsOf, rulesFor, type Mark,
   type ScheduleConfig, DEFAULT_SCHEDULE, normaliseSchedule,
   testingActive, todayInNewYork,
+  type ClassLevels, DEFAULT_LEVELS, LEVEL_OPTIONS, normaliseLevels, classTitle, levelShort,
 } from './attendanceScoring';
+import { eligibilityFor, dayAfter, type Exam, type Closure } from './attendanceEligibility';
 
 // Attendance.
 // One toolbar. One real table. One control language:
 //  - segmented controls for switching (class, view)
 //  - 40px-high controls everywhere
 //  - indigo = primary action, grey = secondary, red = destructive
-// Two classes: Level 4 Morning and Level 4 Weekend. Both are one group
-// each, with S1/S2 carried as a label per student.
+// Two classes: a Morning class and a Weekend class. Both are one group each,
+// with S1/S2 carried as a label per student. Which level each class is comes
+// from Settings (attendance_settings, key 'classes'), so the title is built
+// from it rather than written here.
 
 interface ClassDef { id: string; title: string; classType: 'weekday' | 'weekend'; hasSections: boolean; tag: string; }
 const CLASSES: ClassDef[] = [
-  { id: 'am', title: 'Level 4 · Morning', classType: 'weekday', hasSections: true, tag: 'AM' },
-  { id: 'wk', title: 'Level 4 · Weekend', classType: 'weekend', hasSections: true, tag: 'WKD' },
+  { id: 'am', title: 'Morning class', classType: 'weekday', hasSections: true, tag: 'AM' },
+  { id: 'wk', title: 'Weekend class', classType: 'weekend', hasSections: true, tag: 'WKD' },
 ];
+// A personal code is six digits, shown as "482 917" so it is easy to read out.
+const fmtCode = (c: string) => (c && c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c || '');
 
 interface Student { id: string; name: string; section: number; joined?: string; enrolledFrom?: string; archivedAt?: string; }
 // The New York date of an ISO time, e.g. when a student was archived.
 const nyDate = (iso: string): string => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 interface Log { id: string; student_id: string; session: string; check_in: string | null; check_out: string | null; na?: boolean; }
 // An exam and the stretch of class days that counts toward it. Stored in
-// attendance_settings under 'exams'. Each exam has its own minimum.
-interface Exam { id: string; classType: 'weekday' | 'weekend'; name: string; from: string; to: string; minDays: number; }
+// attendance_settings under 'exams'. Each exam has its own minimum. The type
+// and the eligibility maths live in attendanceEligibility.ts.
 const newExamId = () => `ex_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const dayAfter = (iso: string): string => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + 1); return d.toLocaleDateString('en-CA'); };
 const fmtDays = (n: number): string => (n % 1 ? n.toFixed(1) : String(n));
 const prettyDay = (iso: string): string => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
 
@@ -45,7 +52,7 @@ const C = {
 // Small uppercase label over a form field.
 const LABEL = { display: 'block', fontSize: '0.72rem', color: C.faint, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.6px', marginBottom: 4 };
 
-const DEFAULTS = { instructor: 'Dr. Chouit Abderraouf', level: '4' };
+const DEFAULTS = { instructor: 'Dr. Chouit Abderraouf' };
 // Printed term: you pick the season and year in Settings, and it stays
 // until you change it. The date is only used before anything is saved.
 const SEASONS = ['Winter', 'Summer', 'Fall'] as const;
@@ -238,7 +245,17 @@ function Session({ stu, se, ctx }: { stu: Student; se: string; ctx: SessionCtx }
 export function AttendancePortal() {
   const { getToken } = useAuth();
   const [classId, setClassId] = useState('am');
-  const cls = CLASSES.find(c => c.id === classId)!;
+  // Each class's level, from Settings. null until it has loaded.
+  const [levels, setLevels] = useState<ClassLevels | null>(null);
+  const lv = levels ?? DEFAULT_LEVELS;
+  const clsBase = CLASSES.find(c => c.id === classId)!;
+  const cls: ClassDef = { ...clsBase, title: classTitle(levels, clsBase.classType) };
+  // ---- personal codes (exam eligibility page) ----
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [showCodes, setShowCodes] = useState(false);     // hidden by default, in case the screen is projected
+  const [pendingNewCode, setPendingNewCode] = useState<Student | null>(null);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeMsg, setCodeMsg] = useState('');
   const [view, setView] = useState<'today' | 'manage' | 'records' | 'exams'>('today');
   const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toLocaleDateString('en-CA'); };
   const [rStart, setRStart] = useState<string>(monthStart());
@@ -300,16 +317,14 @@ export function AttendancePortal() {
   const term = `${termSeason} Term ${termYear}`;
   const thisYear = new Date().getFullYear();
   const yearOptions = Array.from(new Set([termYear, thisYear - 1, thisYear, thisYear + 1, thisYear + 2])).sort((a, b) => a - b);
-  const [level, setLevel] = useState(() => remembered('level', DEFAULTS.level));
   const [blankTimeOut, setBlankTimeOut] = useState(() => remembered('blankout', '') === '1');
   useEffect(() => { remember('instructor', instructor); }, [instructor]);
   useEffect(() => { try { localStorage.removeItem('ll_att_term'); } catch { /* ignore */ } }, []);
-  useEffect(() => { remember('level', level); }, [level]);
+  useEffect(() => { try { localStorage.removeItem('ll_att_level'); } catch { /* ignore */ } }, []);
   useEffect(() => { remember('blankout', blankTimeOut ? '1' : ''); }, [blankTimeOut]);
   const [visitorMode, setVisitorMode] = useState(false);
   const [visitors, setVisitors] = useState<any[]>([]);
   // The school calendar: when the term runs, and every day the class is closed.
-  interface Closure { from: string; to: string; label: string; }
   const [termStart, setTermStart] = useState('');
   const [termEnd, setTermEnd] = useState('');
   const [closures, setClosures] = useState<Closure[]>([]);
@@ -372,6 +387,16 @@ export function AttendancePortal() {
       .eq('log_date', date);
     const map: Record<string, Log> = {};
     (logRows || []).forEach((l: any) => { map[`${l.student_id}:${l.session}`] = l; });
+
+    const { data: clsRow } = await sb.from('attendance_settings').select('value').eq('key', 'classes').maybeSingle();
+    setLevels(normaliseLevels(clsRow?.value));
+
+    // Personal codes. (Fails quietly, and shows none, until the codes table
+    // has been added in Supabase.)
+    const { data: codeRows } = await sb.from('attendance_codes').select('student_id, code');
+    const codeMap: Record<string, string> = {};
+    (codeRows || []).forEach((r: any) => { codeMap[r.student_id] = r.code; });
+    setCodes(codeMap);
 
     const { data: schedRow } = await sb.from('attendance_settings').select('value').eq('key', 'schedule').maybeSingle();
     const sc = normaliseSchedule(schedRow?.value);
@@ -583,6 +608,98 @@ export function AttendancePortal() {
     const a = document.createElement('a');
     a.href = url; a.download = `attendance-${stu.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`; a.click();
     URL.revokeObjectURL(url);
+  };
+
+  // ---- class levels ----
+  const saveLevels = async (next: ClassLevels) => {
+    const sb = await authed();
+    const { error } = await sb.from('attendance_settings')
+      .upsert({ key: 'classes', value: next, updated_at: new Date().toISOString() });
+    if (!error) setLevels(next);
+  };
+
+  // ---- personal codes ----
+  // Six random digits, never one another student already has.
+  const makeCode = (taken: Set<string>): string => {
+    const buf = new Uint32Array(1);
+    let c = '';
+    do { crypto.getRandomValues(buf); c = String(100000 + (buf[0] % 900000)); } while (taken.has(c));
+    return c;
+  };
+  // Gives each student a new code (replacing any old one) and returns the
+  // full, updated list. A new code also clears that student's wrong tries,
+  // so a student who was locked out can try again straight away.
+  const saveCodes = async (ids: string[]): Promise<Record<string, string> | null> => {
+    if (!ids.length) return codes;
+    setCodeBusy(true);
+    const taken = new Set(Object.values(codes));
+    const rows = ids.map(id => { const code = makeCode(taken); taken.add(code); return { student_id: id, code, created_at: new Date().toISOString() }; });
+    const sb = await authed();
+    const { error } = await sb.from('attendance_codes').upsert(rows, { onConflict: 'student_id' });
+    if (error) { setCodeBusy(false); setCodeMsg(`Could not save the code: ${error.message}`); return null; }
+    await sb.from('attendance_code_attempts').delete().in('student_id', ids);
+    const next = { ...codes };
+    rows.forEach(r => { next[r.student_id] = r.code; });
+    setCodes(next);
+    setCodeMsg('');
+    setCodeBusy(false);
+    return next;
+  };
+  const confirmNewCode = async () => {
+    if (!pendingNewCode) return;
+    if (await saveCodes([pendingNewCode.id])) setPendingNewCode(null);
+  };
+
+  // Printable code slips, cut out and handed to students. Black and white,
+  // fifteen to a page. Students without a code get one first. The window is
+  // opened straight away (before anything is saved) so the browser does not
+  // block it as a pop-up.
+  const printSlipsFor = async (list: Student[]) => {
+    if (!list.length) return;
+    const w = window.open('', '_blank');
+    if (!w) { alert('Please allow pop-ups for this site so the slips can open.'); return; }
+    w.document.write('<p style="font-family:Arial,sans-serif;padding:24px">Preparing the slips…</p>');
+    const missing = list.filter(st => !codes[st.id]).map(st => st.id);
+    const all = missing.length ? await saveCodes(missing) : codes;
+    if (!all) { w.close(); return; }
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const origin = window.location.origin;
+    const host = window.location.host;
+    const slips = list.map(st => {
+      const code = all[st.id];
+      const link = `${origin}/eligibility?s=${encodeURIComponent(st.id)}&k=${code}`;
+      const qr = renderToStaticMarkup(<QRCodeSVG value={link} size={92} level="M" />);
+      return `<div class="slip">
+        <div class="qr">${qr}</div>
+        <div class="txt">
+          <div class="nm">${esc(st.name)}</div>
+          <div class="cl">${esc(cls.title)}${cls.hasSections ? ` · Section ${st.section}` : ''}</div>
+          <div class="lb">Your private code</div>
+          <div class="code">${fmtCode(code)}</div>
+          <div class="how">Scan the square to check your exam eligibility, or go to <b>${esc(host)}/eligibility</b></div>
+          <div class="keep">Keep this code private.</div>
+        </div>
+      </div>`;
+    }).join('');
+    const styles = `
+      @page { size: A4; margin: 10mm; }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); }
+      .slip { height: 54mm; border: 1px dashed #000; margin: -0.5px 0 0 -0.5px; padding: 4mm; display: flex; gap: 3mm; align-items: flex-start; break-inside: avoid; page-break-inside: avoid; }
+      .qr svg { width: 22mm; height: 22mm; display: block; }
+      .txt { min-width: 0; }
+      .nm { font-size: 10.5pt; font-weight: bold; line-height: 1.2; }
+      .cl { font-size: 8pt; margin-top: 1mm; }
+      .lb { font-size: 7.5pt; margin-top: 3mm; text-transform: uppercase; letter-spacing: 0.05em; }
+      .code { font-family: 'Courier New', Courier, monospace; font-size: 19pt; font-weight: bold; letter-spacing: 1px; margin-top: 0.5mm; white-space: nowrap; }
+      .how { font-size: 7.5pt; line-height: 1.3; margin-top: 2mm; }
+      .keep { font-size: 7.5pt; font-weight: bold; margin-top: 1mm; }`;
+    w.document.open();
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Code slips — ${esc(cls.title)}</title>
+      <style>${styles}</style></head><body><div class="grid">${slips}</div></body></html>`);
+    w.document.close(); w.focus();
+    setTimeout(() => w.print(), 300);
   };
 
   const confirmDelete = async () => {
@@ -950,55 +1067,10 @@ export function AttendancePortal() {
     examEdit.name !== selExam.name || examEdit.from !== selExam.from ||
     examEdit.to !== selExam.to || examEdit.minDays !== String(selExam.minDays)));
 
-  const buildEligibility = (ex: Exam, roster: Student[] = students) => {
-    const today = todayLocal();
-    const ended = ex.to < today;
-    // Only days that have happened are scored; the rest are "days left".
-    const to = ended ? ex.to : today;
-    const meetDays = cls.classType === 'weekday' ? schedule.weekday.days : schedule.weekend.days;
-    const heldDays = ex.from <= to ? meetingDays(ex.from, to, meetDays).filter(d => !isClosed(d)) : [];
-    const leftFrom = ex.from > today ? ex.from : dayAfter(today);
-    const daysLeft = ended ? [] : meetingDays(leftFrom, ex.to, meetDays).filter(d => !isClosed(d));
-    // Holidays and other closures inside the window that fell on a class day —
-    // listed so the page shows why those days are missing from the count.
-    const skipped = closures
-      .map(c => {
-        const from = c.from > ex.from ? c.from : ex.from;
-        const end = (c.to || c.from) < ex.to ? (c.to || c.from) : ex.to;
-        return { label: (c.label || '').trim(), days: from <= end ? meetingDays(from, end, meetDays) : [] };
-      })
-      .filter(c => c.days.length > 0);
-
-    const byKey = new Map<string, any>();
-    eLogs.forEach((l: any) => byKey.set(`${l.student_id}:${l.log_date}:${l.session}`, l));
-
-    const rows = roster.map(stu => {
-      let P = 0, L = 0, A = 0, held = 0;
-      // Days before a student enrolled are not theirs to answer for.
-      const myDays = stu.enrolledFrom ? heldDays.filter(d => d >= stu.enrolledFrom!) : heldDays;
-      myDays.forEach(day => {
-        let counted = false;
-        sess.forEach(se => {
-          const l = byKey.get(`${stu.id}:${day}:${se}`);
-          if (l?.na) return;                         // excused: not counted
-          counted = true;
-          const m = scoreSession(se, l?.check_in ? toHM24(l.check_in) : null, l?.check_out ? toHM24(l.check_out) : null, schedule);
-          if (m === 'P') P++; else if (m === 'L') L++; else A++;
-        });
-        if (counted) held++;
-      });
-      // Every make-up inside the window counts in full.
-      const makeups = eLogs.filter((l: any) =>
-        l.student_id === stu.id && l.session === 'makeup' && !l.na &&
-        l.log_date >= ex.from && l.log_date <= ex.to).length;
-      // Slots are converted to days (a weekend day would be two slots).
-      const credited = (P + 0.5 * L + makeups) / sess.length;
-      const short = Math.max(0, ex.minDays - credited);
-      return { stu, held, P, L, A, makeups, credited, short, eligible: credited >= ex.minDays };
-    });
-    // With no class days left (e.g. the window ends today), the result is final.
-    return { rows, heldDays, daysLeft, ended: ended || daysLeft.length === 0, skipped };
-  };
+  // The calculation is shared with the students' eligibility page
+  // (attendanceEligibility.ts), so both always give the same answer.
+  const buildEligibility = (ex: Exam, roster: Student[] = students) =>
+    eligibilityFor(ex, roster, eLogs, { classType: cls.classType, schedule, closures, today: todayLocal() });
 
   // "Labor Day (Mon, Sep 7)", "Winter break (Mon, Dec 21 – Thu, Dec 31, 6 class days)"
   const skippedText = (sk: { label: string; days: string[] }[]): string =>
@@ -1058,7 +1130,7 @@ export function AttendancePortal() {
     const notOk = rows.length - okCount;
     const sheet = `
       <div class="hdr">
-        <div><div class="term">${term}</div><div>Class Level: <span class="fld">${level} &nbsp; (${cls.tag})</span></div></div>
+        <div><div class="term">${term}</div><div>Class Level: <span class="fld">${levelShort(lv, cls.classType)} &nbsp; (${cls.tag})</span></div></div>
         <div><div>Date: <span class="fld">${usDate(todayLocal())}</span></div><div>Instructor: <span class="fld">${esc(instructor)}</span></div></div>
       </div>
       <h1>Exam Eligibility — ${esc(selExam.name)}</h1>
@@ -1313,7 +1385,7 @@ export function AttendancePortal() {
     const classSheet = `
       <div class="sheet">
         <div class="hdr">
-          <div><div class="term">${term}</div><div>Class Level: <span class="fld">${level} &nbsp; (${cls.tag})</span></div></div>
+          <div><div class="term">${term}</div><div>Class Level: <span class="fld">${levelShort(lv, cls.classType)} &nbsp; (${cls.tag})</span></div></div>
           <div><div>Date: <span class="fld">${pretty}</span></div><div>Instructor: <span class="fld">${instructor}</span></div></div>
         </div>
         <table><thead><tr><th style="width:30px"></th><th>Student Name</th><th style="width:62px">Section</th>${cols.map(c => `<th style="width:78px">${c}</th>`).join('')}<th style="width:150px">Signature</th></tr></thead>
@@ -1346,7 +1418,7 @@ export function AttendancePortal() {
   };
 
   const cols = 'minmax(0,1fr) 56px 118px 118px 88px';
-  const manageCols = cls.hasSections ? 'minmax(0,1fr) 96px 140px 130px 250px' : 'minmax(0,1fr) 140px 130px 250px';
+  const manageCols = cls.hasSections ? 'minmax(0,1fr) 96px 140px 110px 178px 250px' : 'minmax(0,1fr) 140px 110px 178px 250px';
   const archCols = cls.hasSections ? 'minmax(0,1fr) 70px 150px 300px' : 'minmax(0,1fr) 150px 300px';
   const archivedForClass = (archivedStudents[classId] || []).filter(s0 =>
     !query.trim() || s0.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -1595,13 +1667,24 @@ export function AttendancePortal() {
               </button>
             </div>
             {manageMode === 'active' && allForClass.length > 0 && (
-              <button style={{ ...ui.secondary, height: 36 }} onClick={() => setPendingArchiveAll(true)}
-                title="End of term: move the whole class to Archived. Their attendance is kept.">
-                Archive whole class
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button style={{ ...ui.secondary, height: 36 }} onClick={() => setShowCodes(v => !v)}
+                  title="Codes are hidden so they are not seen if this screen is shown to the class">
+                  {showCodes ? 'Hide codes' : 'Show codes'}
+                </button>
+                <button style={{ ...ui.secondary, height: 36 }} onClick={() => printSlipsFor(allForClass)} disabled={codeBusy}
+                  title="Print a code slip for every student in this class. Students without a code get one first.">
+                  Print code slips
+                </button>
+                <button style={{ ...ui.secondary, height: 36 }} onClick={() => setPendingArchiveAll(true)}
+                  title="End of term: move the whole class to Archived. Their attendance is kept.">
+                  Archive whole class
+                </button>
+              </div>
             )}
           </div>
           {archiveMsg && <div style={{ margin: '0 0 10px', fontSize: '0.88rem', color: C.red }}>{archiveMsg}</div>}
+          {codeMsg && <div style={{ margin: '0 0 10px', fontSize: '0.88rem', color: C.red }}>{codeMsg}</div>}
 
           {manageMode === 'active' && (<>
           <div style={ui.addCard}>
@@ -1653,6 +1736,7 @@ export function AttendancePortal() {
             {cls.hasSections && <span>Section</span>}
             <span>Enrolled from</span>
             <span>Make-ups</span>
+            <span title="The student's private code for the exam eligibility page">Code</span>
             <span style={{ textAlign: 'right' }}>Actions</span>
           </div>
           <p style={{ margin: '0 0 8px', fontSize: '0.9rem', color: C.sub, display: 'none' }}>
@@ -1709,6 +1793,23 @@ export function AttendancePortal() {
                       onClick={() => { setMakeupFor({ id: stu.id, name: stu.name }); setMakeupDate(todayLocal()); setMakeupMsg(''); }}
                       title="Record a make-up class this student attended"
                     >Add</button>
+                  </span>
+
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {codes[stu.id] ? (
+                      <>
+                        <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, letterSpacing: '0.5px', minWidth: 62, color: showCodes ? C.ink : C.faint }}>
+                          {showCodes ? fmtCode(codes[stu.id]) : '••• •••'}
+                        </span>
+                        <button style={{ ...ui.tBtn, padding: '0 8px' }} onClick={() => setPendingNewCode(stu)}
+                          title="Make a new code. The old one stops working straight away.">New</button>
+                        <button style={{ ...ui.tBtn, padding: '0 8px' }} onClick={() => printSlipsFor([stu])}
+                          title="Print this student's code slip">Slip</button>
+                      </>
+                    ) : (
+                      <button style={ui.tBtn} onClick={() => saveCodes([stu.id])} disabled={codeBusy}
+                        title="Give this student a private code">Make code</button>
+                    )}
                   </span>
 
                   <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -2047,7 +2148,7 @@ export function AttendancePortal() {
               value={editVisitor.level}
               onChange={e => setEditVisitor({ ...editVisitor, level: e.target.value })}
             >
-              {[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={`Level ${n}`}>Level {n}</option>)}
+              {LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
             </select>
 
             <label style={{ display: 'block', fontSize: '0.8rem', color: C.faint, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 6 }}>Their section</label>
@@ -2232,6 +2333,23 @@ export function AttendancePortal() {
         </div>
       )}
 
+      {pendingNewCode && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}
+          onClick={() => setPendingNewCode(null)}>
+          <div style={{ background: '#fff', borderRadius: 20, padding: '28px 30px', width: 'min(430px, 90vw)', boxShadow: '0 24px 60px -12px rgba(0,0,0,0.3)', fontFamily: 'inherit' }} onClick={e => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 8px', fontSize: '1.25rem', fontWeight: 600 }}>New code for {pendingNewCode.name}?</h3>
+            <p style={{ margin: '0 0 22px', color: C.sub, lineHeight: 1.6, fontSize: '0.92rem' }}>
+              The old code stops working straight away, and any phone that remembered it will ask for the new one.
+              Use this when a code is lost or shared. Then print a new slip with <strong>Slip</strong>.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button style={ui.secondary} onClick={() => setPendingNewCode(null)}>Cancel</button>
+              <button style={ui.primary} onClick={confirmNewCode} disabled={codeBusy}>{codeBusy ? 'Saving…' : 'Make new code'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {pendingArchive && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}
           onClick={() => setPendingArchive(null)}>
@@ -2348,6 +2466,22 @@ export function AttendancePortal() {
             <button style={ui.iconBtn} onClick={() => setShowSettings(false)} title="Close">×</button>
           </div>
 
+          <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.7px', color: C.faint, fontWeight: 700, margin: '0 0 4px' }}>Classes</div>
+          <p style={{ margin: '0 0 10px', color: C.sub, fontSize: '0.86rem', lineHeight: 1.55, maxWidth: 620 }}>
+            The level of each class. It is used everywhere: the check-in page, the classroom screen, the
+            eligibility page and the printed sheets.
+          </p>
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 22 }}>
+            {(['weekday', 'weekend'] as const).map(k => (
+              <label key={k} style={{ fontSize: '0.82rem', color: C.sub }}>{k === 'weekday' ? 'Morning class' : 'Weekend class'}<br />
+                <select style={{ ...ui.input, marginTop: 4, width: 200, cursor: 'pointer' }} value={lv[k]}
+                  onChange={e => saveLevels({ ...lv, [k]: e.target.value })}>
+                  {Array.from(new Set([...LEVEL_OPTIONS, lv[k]])).map(o => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+
           <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.7px', color: C.faint, fontWeight: 700, margin: '0 0 10px' }}>Printed sheet header</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <select style={{ ...ui.input, width: 120 }} value={termSeason} title="Term"
@@ -2358,7 +2492,6 @@ export function AttendancePortal() {
               onChange={e => saveCalendar({ termYear: Number(e.target.value) })}>
               {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
             </select>
-            <input style={{ ...ui.input, width: 80 }} value={level} onChange={e => setLevel(e.target.value)} placeholder="Level" />
             <input style={{ ...ui.input, width: 220 }} value={instructor} onChange={e => setInstructor(e.target.value)} placeholder="Instructor" />
           </div>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.88rem', color: C.sub, cursor: 'pointer', marginTop: 12 }}>
@@ -2375,7 +2508,7 @@ export function AttendancePortal() {
           </p>
 
           <div style={{ background: '#fff', border: `1px solid ${C.line}`, borderRadius: 14, padding: '14px 16px', marginBottom: 10, boxSizing: 'border-box', maxWidth: '100%' }}>
-            <div style={{ fontWeight: 600, marginBottom: 10 }}>Level 4 · Morning</div>
+            <div style={{ fontWeight: 600, marginBottom: 10 }}>{classTitle(levels, 'weekday')}</div>
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
               <label style={{ fontSize: '0.82rem', color: C.sub }}>Class starts<br />
                 <input type="time" style={{ ...ui.input, marginTop: 4, width: 128 }} value={schedDraft.weekday.sessionStart}
@@ -2395,7 +2528,7 @@ export function AttendancePortal() {
             </div>
           </div>
 
-          {([['morning', 'Level 4 · Weekend — morning'], ['afternoon', 'Level 4 · Weekend — afternoon']] as const).map(([key, title]) => (
+          {([['morning', `${classTitle(levels, 'weekend')} — morning`], ['afternoon', `${classTitle(levels, 'weekend')} — afternoon`]] as const).map(([key, title]) => (
             <div key={key} style={{ background: '#fff', border: `1px solid ${C.line}`, borderRadius: 14, padding: '14px 16px', marginBottom: 10, boxSizing: 'border-box', maxWidth: '100%' }}>
               <div style={{ fontWeight: 600, marginBottom: 10 }}>{title}</div>
               <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
@@ -2489,7 +2622,7 @@ export function AttendancePortal() {
           {(['weekday', 'weekend'] as const).map(k => (
             <div key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
               <span style={{ fontSize: '0.85rem', color: C.sub, width: 150 }}>
-                {k === 'weekday' ? 'Level 4 · Morning' : 'Level 4 · Weekend'}
+                {classTitle(levels, k)}
               </span>
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((lbl, i) => {
                 const on = (schedDraft[k].days || []).includes(i);

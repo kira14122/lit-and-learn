@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getSupabaseClient } from '../supabaseClient';
-import { windowFor, isCheckInOpen, nowInNewYork, todayInNewYork, type ScheduleConfig, DEFAULT_SCHEDULE, normaliseSchedule } from './attendanceScoring';
+import { windowFor, isCheckInOpen, nowInNewYork, todayInNewYork, type ScheduleConfig, DEFAULT_SCHEDULE, normaliseSchedule, type ClassLevels, normaliseLevels, classTitle, LEVEL_OPTIONS } from './attendanceScoring';
 
 // Public, no-login attendance check-in. Students scan the QR on the
 // classroom screen, find their name in a list, and CONFIRM before their
@@ -15,10 +15,6 @@ interface Student { id: string; name: string; section: number; }
 const INDIGO = '#4F46E5';
 const GREEN = '#059669';
 
-const CLASS_TITLE: Record<ClassType, string> = {
-  weekday: 'Level 4 · Morning',
-  weekend: 'Level 4 · Weekend',
-};
 // Which classes are split into two sections. Both are, now that the weekend
 // has grown. Keep this in step with hasSections in AttendancePortal.
 const HAS_SECTIONS: Record<ClassType, boolean> = {
@@ -78,6 +74,9 @@ const s: Record<string, any> = {
   bigName: { fontSize: '1.5rem', fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.4px' },
   confirmBtn: { fontFamily: 'inherit', width: '100%', background: INDIGO, color: '#fff', border: 'none', borderRadius: 14, padding: '16px', fontWeight: 600, fontSize: '1.05rem', cursor: 'pointer', marginTop: 20, boxShadow: '0 10px 24px -8px rgba(79,70,229,0.5)' },
   notMeBtn: { fontFamily: 'inherit', width: '100%', background: '#fff', color: '#3F4C63', border: '1px solid #E2E8F0', borderRadius: 14, padding: '14px', fontWeight: 600, fontSize: '0.98rem', cursor: 'pointer', marginTop: 10 },
+
+  // The link to the exam eligibility page, under the list.
+  eligLink: { display: 'block', width: 'fit-content', margin: '22px auto 0', background: '#fff', color: INDIGO, border: '1px solid #E0E7FF', borderRadius: 9999, padding: '11px 20px', fontWeight: 600, fontSize: '0.95rem', textDecoration: 'none', boxShadow: '0 6px 18px -10px rgba(15,23,42,0.25)' },
 
   toast: { position: 'fixed' as const, left: '50%', bottom: 'calc(24px + env(safe-area-inset-bottom))', transform: 'translateX(-50%)', background: '#0F172A', color: '#fff', borderRadius: 9999, padding: '12px 22px', fontWeight: 600, fontSize: '0.92rem', boxShadow: '0 12px 30px rgba(0,0,0,0.25)', zIndex: 1000, whiteSpace: 'nowrap' as const },
 };
@@ -166,6 +165,8 @@ export function CheckInPage() {
   const [section, setSection] = useState<1 | 2>(1);   // split classes only
   const [query, setQuery] = useState('');
   const [schedule, setSchedule] = useState<ScheduleConfig>(DEFAULT_SCHEDULE);
+  // Each class's level, from the teacher's Settings. null until loaded.
+  const [levels, setLevels] = useState<ClassLevels | null>(null);
 
 
   const [visitorMode, setVisitorMode] = useState(false);
@@ -191,7 +192,7 @@ export function CheckInPage() {
   const noCode = !params.t;
 
   const supabase = getSupabaseClient(); // no token -> anonymous/public
-  const info = { title: CLASS_TITLE[classType], sub: classSub(classType, schedule) };
+  const info = { title: classTitle(levels, classType), sub: classSub(classType, schedule) };
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -217,6 +218,10 @@ export function CheckInPage() {
       .eq('key', 'schedule')
       .maybeSingle();
     setSchedule(normaliseSchedule(schedRow?.value));
+
+    const { data: clsRow } = await supabase
+      .from('attendance_settings').select('value').eq('key', 'classes').maybeSingle();
+    setLevels(normaliseLevels(clsRow?.value));
 
     const { data: vmRow } = await supabase
       .from('attendance_settings').select('value').eq('key', 'visitor_mode').maybeSingle();
@@ -424,6 +429,9 @@ export function CheckInPage() {
             </div>
           </>
         )}
+
+        {/* Works in class and at home: it needs the student's own code, not this QR. */}
+        <a href={`/eligibility?c=${classType}`} style={s.eligLink}>Check my exam eligibility ›</a>
       </div>
 
       {/* visitor confirmation — check the details before recording */}
@@ -474,7 +482,7 @@ export function CheckInPage() {
               onChange={e => setVLevel(e.target.value)}
             >
               <option value="">Choose your level…</option>
-              {[1,2,3,4,5,6,7,8].map(n => <option key={n} value={`Level ${n}`}>Level {n}</option>)}
+              {LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
             </select>
             <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
               {['1','2'].map(n => (

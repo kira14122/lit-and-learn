@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import { getSupabaseClient } from '../supabaseClient';
+import { normaliseLevels, levelShort, type ClassLevels } from './attendanceScoring';
 
 // ──────────────────────────────────────────────────────────────────────────
 // Icons (inline, same style as the rest of the dashboard)
@@ -92,6 +93,13 @@ const makeupIso = (dateStr: string, t: { h: number; m: number }): string => {
 };
 const isMakeup = (q: { kind?: string | null } | null | undefined) => q?.kind === 'makeup';
 
+// "Level 5" -> "Intermediate", following the course levels on the site.
+const bandOf = (level: string): string => {
+  if (/business/i.test(level)) return 'Advanced';
+  const n = parseInt(level.replace(/\D/g, ''), 10);
+  return !n ? '' : n <= 3 ? 'Beginner' : n <= 6 ? 'Intermediate' : 'Advanced';
+};
+
 const fmtTimeOfDay = (iso: string | null): string => {
   if (!iso) return '—';
   return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -161,6 +169,15 @@ export const ExamMode: React.FC = () => {
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://litnlearn.com';
 
+  // The Morning class level from the attendance Settings. It is used only for
+  // the example text in the title and class-level boxes.
+  const [levels, setLevels] = useState<ClassLevels | null>(null);
+  const morningLevel = levels ? levels.weekday : '';
+  const titleExample = morningLevel
+    ? `${morningLevel}${bandOf(morningLevel) ? ` — ${bandOf(morningLevel)}` : ''} · Sections 1 + 2`
+    : 'Speaking Exam · Sections 1 + 2';
+  const classLevelExample = levels ? `e.g. ${levelShort(levels, 'weekday')} (2)` : 'e.g. level (section)';
+
   // ── Fetchers ──────────────────────────────────────────────────────────────
   const fetchQueues = async () => {
     setIsLoadingList(true);
@@ -191,6 +208,17 @@ export const ExamMode: React.FC = () => {
   };
 
   useEffect(() => { fetchQueues(); }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const db = await getDb();
+        const { data } = await db.from('attendance_settings').select('value').eq('key', 'classes').maybeSingle();
+        setLevels(normaliseLevels(data?.value));
+      } catch { /* example text only: keep the plain wording */ }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Realtime (mirrors the Live Arena pattern) ──────────────────────────────
   useEffect(() => {
@@ -808,7 +836,7 @@ export const ExamMode: React.FC = () => {
             <div style={{ display: 'flex', gap: '12px', marginBottom: '18px' }}>
               <div style={{ flex: 2 }}>
                 <label style={label}>Class level</label>
-                <input value={printClassLevel} onChange={e => setPrintClassLevel(e.target.value)} placeholder="e.g. 4 (2)" style={input} />
+                <input value={printClassLevel} onChange={e => setPrintClassLevel(e.target.value)} placeholder={classLevelExample} style={input} />
               </div>
               <div style={{ flex: 1 }}>
                 <label style={label}>Session</label>
@@ -944,7 +972,7 @@ export const ExamMode: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               <div>
                 <label style={label}>Exam title{examKind === 'makeup' && <span style={{ color: '#94A3B8', fontWeight: 400 }}> (optional)</span>}</label>
-                <input style={input} value={title} onChange={e => setTitle(e.target.value)} placeholder={examKind === 'makeup' ? 'Make-up Exam' : 'Level 4 — Intermediate · Sections 1 + 2'} />
+                <input style={input} value={title} onChange={e => setTitle(e.target.value)} placeholder={examKind === 'makeup' ? 'Make-up Exam' : titleExample} />
               </div>
               <div>
                 <label style={label}>Examiner name (shown on the screen)</label>

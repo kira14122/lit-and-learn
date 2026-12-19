@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getSupabaseClient } from '../supabaseClient';
-import { normaliseSchedule, testingActive } from './attendanceScoring';
+import { normaliseSchedule, testingActive, type ClassLevels, normaliseLevels, classTitle } from './attendanceScoring';
 
 // Shown on the classroom screen (TV, PC, laptop or your phone).
 // Displays a QR code that changes every 5 minutes, so a code texted to
@@ -64,6 +64,8 @@ export function CheckInDisplay() {
   // True while testing mode is on: check-in then works at any hour, so the
   // screen says so in red, where you will see it before class.
   const [testing, setTesting] = useState(false);
+  // Each class's level, from Settings, for the class buttons. null until loaded.
+  const [levels, setLevels] = useState<ClassLevels | null>(null);
   const [arrivals, setArrivals] = useState<Arrival[]>([]);
   const [total, setTotal] = useState(0);
   const [visitorArrivals, setVisitorArrivals] = useState<Arrival[]>([]);
@@ -89,6 +91,8 @@ export function CheckInDisplay() {
       setToken((data as string) || null);
       const { data: schedRow } = await sb.from('attendance_settings').select('value').eq('key', 'schedule').maybeSingle();
       setTesting(testingActive(normaliseSchedule(schedRow?.value)));
+      const { data: clsRow } = await sb.from('attendance_settings').select('value').eq('key', 'classes').maybeSingle();
+      setLevels(normaliseLevels(clsRow?.value));
     } catch (e: any) {
       setTokenErr(e?.message || 'Could not get the code.');
     }
@@ -132,7 +136,7 @@ export function CheckInDisplay() {
       return (logs || [])
         .filter((l: any) => l.check_in && names.has(l.student_id))
         .map((l: any) => ({ name: names.get(l.student_id)!.name, level: names.get(l.student_id)!.level, at: l.check_in }))
-        .sort((a, b) => (a.at < b.at ? 1 : -1));
+        .sort((a: { at: string }, b: { at: string }) => (a.at < b.at ? 1 : -1));
     };
 
     setArrivals(build(roster || []));
@@ -155,8 +159,8 @@ export function CheckInDisplay() {
     <div style={s.page}>
       <div style={s.wrap}>
         <div style={s.top}>
-          <button style={s.pill(classType === 'weekday')} onClick={() => switchClass('weekday')}>Level 4 · Morning</button>
-          <button style={s.pill(classType === 'weekend')} onClick={() => switchClass('weekend')}>Level 4 · Weekend</button>
+          <button style={s.pill(classType === 'weekday')} onClick={() => switchClass('weekday')}>{classTitle(levels, 'weekday')}</button>
+          <button style={s.pill(classType === 'weekend')} onClick={() => switchClass('weekend')}>{classTitle(levels, 'weekend')}</button>
 
           <div style={{ flex: 1 }} />
           <button style={s.pill(showList)} onClick={() => setShowList(v => !v)}>
