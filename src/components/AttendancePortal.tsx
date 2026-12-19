@@ -137,7 +137,111 @@ const ui: Record<string, any> = {
     fontWeight: 600, fontSize: '0.78rem',
     background: a ? C.indigoSoft : '#fff', color: a ? C.indigo : C.faint,
   }),
+
+  // quiet in-table text buttons: "+ Check in", "+ Add", "Start of term"
+  qBtn: { fontFamily: 'inherit', cursor: 'pointer', background: 'none', border: 'none', borderRadius: 8, padding: '0 8px', marginLeft: -8, height: 30, fontWeight: 600, fontSize: '0.88rem', color: C.indigo, display: 'inline-flex', alignItems: 'center', gap: 6, justifySelf: 'start' as const },
+  qClear: { fontFamily: 'inherit', cursor: 'pointer', background: 'none', border: 'none', borderRadius: 8, padding: '0 8px', height: 30, fontWeight: 600, fontSize: '0.82rem', color: C.faint, justifySelf: 'end' as const },
+  navBtn: { fontFamily: 'inherit', cursor: 'pointer', background: '#fff', color: C.sub, border: `1px solid ${C.line}`, borderRadius: 10, width: 38, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 },
+  status: (tone: 'green' | 'grey' | 'amber') => ({
+    display: 'inline-flex', alignItems: 'center', gap: 8, height: 30, padding: '0 12px', borderRadius: 999,
+    fontSize: '0.88rem', fontWeight: 600, whiteSpace: 'nowrap' as const,
+    background: tone === 'green' ? C.greenSoft : tone === 'amber' ? C.amberSoft : C.lineSoft,
+    color: tone === 'green' ? '#047857' : tone === 'amber' ? C.amber : '#475569',
+  }),
+  dot: (tone: 'green' | 'grey' | 'amber') => ({ width: 8, height: 8, borderRadius: '50%', background: tone === 'green' ? '#10B981' : tone === 'amber' ? '#F59E0B' : C.faint }),
+
+  // one card per section
+  card: { background: '#fff', border: `1px solid ${C.line}`, borderRadius: 16, marginBottom: 16 },
+  cardHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' as const, padding: '12px 18px', background: C.bgSoft, borderBottom: `1px solid ${C.line}`, borderRadius: '16px 16px 0 0' },
+  cardTitle: { margin: 0, fontSize: '1.05rem', fontWeight: 600, color: C.ink },
+  cardSub: { fontSize: '0.88rem', color: C.sub },
+  colHead: { display: 'grid', padding: '0 18px', height: 34, alignItems: 'center', borderBottom: `1px solid ${C.lineSoft}`, fontSize: '0.72rem', textTransform: 'uppercase' as const, letterSpacing: '0.7px', color: C.faint, fontWeight: 700 },
+  tile: { border: `1px solid ${C.line}`, borderRadius: 14, padding: '12px 16px', background: '#fff' },
+  menu: { position: 'absolute' as const, right: 0, top: 36, zIndex: 20, width: 176, padding: 6, boxSizing: 'border-box' as const, background: '#fff', border: `1px solid ${C.line}`, borderRadius: 12, boxShadow: '0 12px 32px rgba(15,23,42,0.14)', textAlign: 'left' as const },
+  menuItem: { display: 'block', width: '100%', height: 38, padding: '0 12px', border: 'none', background: 'none', borderRadius: 8, textAlign: 'left' as const, fontFamily: 'inherit', fontSize: '0.9rem', fontWeight: 600, color: C.ink, cursor: 'pointer' },
 };
+
+// Hover colours the inline styles above cannot express.
+const PORTAL_CSS = `
+.ap-q:hover { background: ${C.indigoSoft} !important; }
+.ap-clear:hover { background: ${C.redSoft} !important; color: ${C.red} !important; }
+.ap-item:hover { background: ${C.bgSoft} !important; }
+.ap-del:hover { background: ${C.redSoft} !important; }
+`;
+
+// A small number badge, so "Section 1 · 5" can never be read as "1.5".
+function CountPill({ n, on }: { n: number; on: boolean }) {
+  return (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 22, height: 20,
+      padding: '0 6px', boxSizing: 'border-box', borderRadius: 999, fontSize: '0.75rem', fontWeight: 700,
+      background: on ? C.indigoSoft : C.line, color: on ? '#4338CA' : '#475569',
+    }}>{n}</span>
+  );
+}
+
+const Chevron = ({ dir }: { dir: 'left' | 'right' }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={dir === 'left' ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'} />
+  </svg>
+);
+const PlusIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+);
+const DotsIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+);
+const GearIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+  </svg>
+);
+const CalendarIcon = () => (
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={C.sub} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
+  </svg>
+);
+
+// Calendar helpers for the Today tab.
+const shiftDay = (iso: string, n: number): string => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return d.toLocaleDateString('en-CA');
+};
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const weekdayOf = (iso: string): number => new Date(`${iso}T12:00:00`).getDay();
+// [1,2,3,4] -> "Monday to Thursday"; [5,6] -> "Friday and Saturday"
+const daysText = (days: number[]): string => {
+  const d = [...days].sort((a, b) => a - b);
+  if (!d.length) return 'on no days';
+  if (d.length === 1) return `on ${DAY_NAMES[d[0]]}s`;
+  const run = d.every((x, i) => i === 0 || x === d[i - 1] + 1);
+  if (run && d.length > 2) return `${DAY_NAMES[d[0]]} to ${DAY_NAMES[d[d.length - 1]]}`;
+  return d.slice(0, -1).map(x => DAY_NAMES[x]).join(', ') + ' and ' + DAY_NAMES[d[d.length - 1]];
+};
+
+// "Enrolled from": shows "Start of term" or "From Jan 13", and becomes a date
+// box only while you change it, so the list is not a wall of empty date boxes.
+function EnrolledCell({ value, onSave }: { value?: string; onSave: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const title = 'Class days before this date are not counted for this student. Leave blank to count from the start of term.';
+  if (open) {
+    return (
+      <input
+        type="date" autoFocus style={{ ...ui.tInput, width: 140 }} defaultValue={value || ''} title={title}
+        onChange={e => onSave(e.target.value)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur(); }}
+      />
+    );
+  }
+  return (
+    <button className="ap-q" style={{ ...ui.qBtn, fontWeight: value ? 600 : 500, color: value ? C.ink : C.faint }} onClick={() => setOpen(true)} title={title}>
+      {value ? `From ${new Date(`${value}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'Start of term'}
+    </button>
+  );
+}
 
 // ---------- one session's cell: the mark, the two times, the clear ----------
 // Session and TimeCell live out here on purpose. A component declared inside
@@ -225,7 +329,7 @@ function Session({ stu, se, ctx }: { stu: Student; se: string; ctx: SessionCtx }
             onCommit={hm => ctx.setTime(l, 'check_out', hm)}
           />
           <button
-            style={ui.tDanger}
+            className="ap-clear" style={ui.qClear}
             onClick={() => ctx.setPendingClear({ log: l, name: stu.name, at: toHM(l.check_in) })}
             title="Remove today's check-in — the student goes back to A and drops off the sheet"
           >Clear</button>
@@ -233,7 +337,8 @@ function Session({ stu, se, ctx }: { stu: Student; se: string; ctx: SessionCtx }
       ) : (
         <>
           <span style={{ gridColumn: 'span 2' }}>
-            <button style={ui.tBtn} onClick={() => ctx.setPendingIn({ studentId: stu.id, name: stu.name, session: se })}>Check in now</button>
+            <button className="ap-q" style={ui.qBtn} onClick={() => ctx.setPendingIn({ studentId: stu.id, name: stu.name, session: se })}
+              title="Check this student in yourself, for example if their phone is not working"><PlusIcon />Check in</button>
           </span>
           <span />
         </>
@@ -279,6 +384,12 @@ export function AttendancePortal() {
   const [editName, setEditName] = useState('');
   const [loading, setLoading] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  // Section filter, shared by Today and Manage: 0 = all students.
+  const [secFilter, setSecFilter] = useState<0 | 1 | 2>(0);
+  // A day with no class shows a short note instead of a list of A's.
+  const [showAnyway, setShowAnyway] = useState(false);
+  // The Manage row whose More menu is open.
+  const [menuFor, setMenuFor] = useState<string | null>(null);
   // ---- exam eligibility ----
   const [exams, setExams] = useState<Exam[]>([]);
   const [eLogs, setELogs] = useState<any[]>([]);
@@ -477,10 +588,21 @@ export function AttendancePortal() {
   const primarySession = cls.classType === 'weekday'
     ? 'single'
     : (nowHM() < schedule.weekend.morning.sessionEnd ? 'morning' : 'afternoon');
-  // "Checked in" means present today: for the weekend that is either
-  // session, so the count does not drop to zero after midday.
-  const inCount = allForClass.filter(s =>
-    sess.some(se => logs[`${s.id}:${se}`]?.check_in)).length;
+
+  useEffect(() => { setShowAnyway(false); }, [date, classId]);
+  // New students go into the section being viewed.
+  useEffect(() => { if (secFilter) setNewSection(secFilter); }, [secFilter]);
+  // The More menu closes on a click anywhere else, or on Escape.
+  useEffect(() => {
+    if (!menuFor) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement)?.closest?.('[data-more-menu]')) setMenuFor(null);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuFor(null); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [menuFor]);
 
   // ---- actions ----
   const addStudent = async () => {
@@ -1437,39 +1559,90 @@ export function AttendancePortal() {
     setTimeout(() => w.print(), 300);
   };
 
+  // ---- Today: which days the class meets, and what to say about today ----
+  const meetDaysNow = cls.classType === 'weekday' ? schedule.weekday.days : schedule.weekend.days;
+  const meetsOn = (d: string) => meetDaysNow.includes(weekdayOf(d));
+  const lastClassDayBefore = (d: string): string | null => {
+    let x = d;
+    for (let i = 0; i < 60; i++) { x = shiftDay(x, -1); if (meetsOn(x) && !isClosed(x)) return x; }
+    return null;
+  };
+  // The line next to the date: is check-in open right now?
+  const statusFor = (d: string): { tone: 'green' | 'grey' | 'amber'; text: string } | null => {
+    if (d !== todayLocal()) return null;
+    if (isClosed(d)) return { tone: 'grey', text: `No class today: ${closureFor(d)?.label || 'No class'}` };
+    if (!meetsOn(d)) return { tone: 'grey', text: 'No class today' };
+    if (testingOn) return { tone: 'amber', text: 'Testing mode is on: check-in is open at any hour' };
+    const r = rulesFor(primarySession, schedule);
+    const now = nowHM();
+    if (now < r.checkinOpen) return { tone: 'grey', text: `Check-in opens at ${hm24To12(r.checkinOpen)}` };
+    if (now <= r.checkinClose) return { tone: 'green', text: `Check-in open until ${hm24To12(r.checkinClose)} · late after ${hm24To12(r.graceEnd)}` };
+    return { tone: 'grey', text: `Check-in closed at ${hm24To12(r.checkinClose)}` };
+  };
+  // One mark per student for the day. The weekend counts the session they
+  // checked in to (usually the morning, carried over by "Fill the day").
+  const dayMarkOf = (id: string): Mark | 'NA' => {
+    const se = sess.find(x => logs[`${id}:${x}`]) || sess[0];
+    if (logs[`${id}:${se}`]?.na) return 'NA';
+    return markFor(id, se);
+  };
+  // All students | Section 1 | Section 2, with how many are in each.
+  const sectionFilter = cls.hasSections ? (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+      <span style={{ fontSize: '0.88rem', fontWeight: 600, color: C.sub }}>Show</span>
+      <div role="group" aria-label="Show students" style={{ ...ui.seg, height: 38 }}>
+        {([0, 1, 2] as const).map(n => {
+          const count = n ? allForClass.filter(s0 => s0.section === n).length : allForClass.length;
+          return (
+            <button key={n} aria-pressed={secFilter === n}
+              style={{ ...ui.segBtn(secFilter === n), height: 30, display: 'inline-flex', alignItems: 'center', gap: 8 }}
+              onClick={() => setSecFilter(n)}>
+              {n ? `Section ${n}` : 'All students'}<CountPill n={count} on={secFilter === n} />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  ) : null;
+  const sectionsShown: number[] = cls.hasSections ? [1, 2].filter(n => !secFilter || n === secFilter) : [0];
+
   // Everything a Session cell needs, handed down as one object.
   const sessionCtx: SessionCtx = {
     logs, markFor, setTime, setPendingClear, setPendingIn, beginEdit, endEdit,
   };
 
   const cols = 'minmax(0,1fr) 56px 118px 118px 88px';
-  const manageCols = cls.hasSections ? 'minmax(0,1fr) 96px 140px 110px 178px 250px' : 'minmax(0,1fr) 140px 110px 178px 250px';
+  const manageCols = cls.hasSections ? 'minmax(0,1fr) 96px 150px 110px 200px 96px' : 'minmax(0,1fr) 150px 110px 200px 96px';
   const archCols = cls.hasSections ? 'minmax(0,1fr) 70px 150px 300px' : 'minmax(0,1fr) 150px 300px';
   const archivedForClass = (archivedStudents[classId] || []).filter(s0 =>
     !query.trim() || s0.name.toLowerCase().includes(query.trim().toLowerCase()));
   const archivedCount = (archivedStudents[classId] || []).length;
-  const sectionCounts = cls.hasSections
-    ? `${allForClass.filter(s => s.section === 1).length} in section 1, ${allForClass.filter(s => s.section === 2).length} in section 2`
-    : '';
 
   return (
     <div style={{ ...ui.wrap, ...ui.page }}>
+      <style>{PORTAL_CSS}</style>
       {/* ---------- header: which class ---------- */}
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
         <div>
           <div style={ui.kicker}>Class</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h2 style={ui.h1}>{cls.title}</h2>
-            <button style={ui.tBtn} onClick={() => setClassId(classId === 'am' ? 'wk' : 'am')}>
-              Switch to {classId === 'am' ? 'weekend' : 'morning'}
-            </button>
+            <div role="group" aria-label="Class" style={{ ...ui.seg, height: 36 }}>
+              {CLASSES.map(c => (
+                <button key={c.id} aria-pressed={classId === c.id}
+                  style={{ ...ui.segBtn(classId === c.id), height: 28, padding: '0 14px' }}
+                  onClick={() => setClassId(c.id)}>
+                  {c.classType === 'weekday' ? 'Morning' : 'Weekend'}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ position: 'relative' }}>
             <input
               style={{ ...ui.input, height: 38, width: 210, paddingRight: query ? 30 : 14 }}
-              placeholder="Search students…"
+              placeholder="Search students"
               value={query}
               onChange={e => setQuery(e.target.value)}
             />
@@ -1482,10 +1655,13 @@ export function AttendancePortal() {
             )}
           </div>
           <button
-            style={showSettings ? { ...ui.iconBtn, background: C.indigoSoft, color: C.indigo, borderColor: C.indigo } : ui.iconBtn}
+            style={{
+              ...ui.secondary, height: 38, padding: '0 14px', display: 'inline-flex', alignItems: 'center', gap: 8,
+              ...(showSettings ? { background: C.indigoSoft, color: C.indigo, borderColor: C.indigo } : {}),
+            }}
             onClick={() => setShowSettings(v => !v)}
-            title="Settings"
-          >⚙</button>
+            aria-pressed={showSettings}
+          ><GearIcon />Settings</button>
         </div>
       </div>
 
@@ -1498,20 +1674,38 @@ export function AttendancePortal() {
       </div>
 
       {/* ================= TODAY ================= */}
-      {view === 'today' && (
+      {view === 'today' && (() => {
+        const isToday = date === todayLocal();
+        const closed = isClosed(date);
+        const hasActivity = allForClass.some(s0 => sess.some(se => logs[`${s0.id}:${se}`])) || visitors.length > 0;
+        // A day the class does not meet, or a holiday: say so, instead of a
+        // list of red A's. If anyone did check in that day, show the list.
+        const noClassView = !loading && !showAnyway && !hasActivity && (closed || !meetsOn(date));
+        const status = statusFor(date);
+        const prevDay = lastClassDayBefore(date);
+        const inView = (s0: Student) => !secFilter || s0.section === secFilter;
+        const tally: Record<Mark, number> = { P: 0, L: 0, A: 0 };
+        allForClass.filter(inView).forEach(s0 => { const m = dayMarkOf(s0.id); if (m !== 'NA') tally[m]++; });
+        const visitorSection = (v: any): number => { const m = /Section\s*(\d)/.exec(v.visitor_level || ''); return m ? Number(m[1]) : 0; };
+        const shownVisitors = visitors.filter(v => !secFilter || !visitorSection(v) || visitorSection(v) === secFilter);
+        const tiles: [string, number, string][] = [
+          ['On time', tally.P, C.green], ['Late', tally.L, C.amber], ['Absent', tally.A, C.red],
+          ...(shownVisitors.length ? [['Visiting', shownVisitors.length, C.ink] as [string, number, string]] : []),
+        ];
+        return (
         <>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <input type="date" style={{ ...ui.input, height: 36 }} value={date} onChange={e => setDate(e.target.value)} />
-              <span style={{ fontSize: '0.9rem', color: C.sub }}>
-                {inCount} of {allForClass.length} checked in{date === todayLocal() ? ' · updates live' : ''}
-                {query.trim() && <> · showing {students.length} match{students.length === 1 ? '' : 'es'}</>}
-              </span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button style={ui.navBtn} onClick={() => setDate(shiftDay(date, -1))} aria-label="Previous day" title="Previous day"><Chevron dir="left" /></button>
+              <input type="date" style={{ ...ui.input, height: 38 }} value={date} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Date" />
+              <button style={ui.navBtn} onClick={() => setDate(shiftDay(date, 1))} aria-label="Next day" title="Next day"><Chevron dir="right" /></button>
+              {!isToday && <button style={{ ...ui.secondary, height: 38 }} onClick={() => setDate(todayLocal())}>Back to today</button>}
+              {status && <span style={{ ...ui.status(status.tone), marginLeft: 4 }}><span style={ui.dot(status.tone)} />{status.text}</span>}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {cls.classType === 'weekend' && (
                 <button
-                  style={{ ...ui.secondary, height: 36 }}
+                  style={{ ...ui.secondary, height: 38 }}
                   onClick={fillWeekendDay}
                   title="Writes the normal weekend day for everyone who checked in this morning: out at 12:00, back at 1:00, out at 4:30. Only fills what is blank — press it as often as you like. Correct anyone who left early on their own row."
                 >
@@ -1520,21 +1714,42 @@ export function AttendancePortal() {
               )}
               <button
                 style={isClosed(date)
-                  ? { ...ui.secondary, height: 36, background: C.amberSoft, color: C.amber, borderColor: C.amber }
-                  : { ...ui.secondary, height: 36 }}
+                  ? { ...ui.secondary, height: 38, background: C.amberSoft, color: C.amber, borderColor: C.amber }
+                  : { ...ui.secondary, height: 38 }}
                 onClick={toggleNoClass}
                 title="Holiday or cancelled class — this day counts for nobody"
               >{isClosed(date) ? 'No class ✓' : 'No class'}</button>
               {cls.classType === 'weekday' && (
-                <button style={{ ...ui.secondary, height: 36 }} onClick={checkEveryoneOut}
+                <button style={{ ...ui.secondary, height: 38 }} onClick={checkEveryoneOut}
                   title="Writes the class-end time on everyone still checked in.">
                   All out at {hm24To12(schedule.weekday.sessionEnd)}
                 </button>
               )}
-              <button style={{ ...ui.primary, height: 36 }} onClick={printSheet}>Export sheet</button>
+              <button style={{ ...ui.primary, height: 38 }} onClick={printSheet}>Export sheet</button>
             </div>
           </div>
 
+          {noClassView ? (
+            <div style={{ ...ui.card, padding: '44px 24px', textAlign: 'center' }}>
+              <div style={{ width: 64, height: 64, margin: '0 auto', borderRadius: '50%', background: C.lineSoft, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><CalendarIcon /></div>
+              <h3 style={{ margin: '16px 0 6px', fontSize: '1.25rem', fontWeight: 600 }}>
+                {closed ? (closureFor(date)?.label || 'No class') : isToday ? 'No class today' : `No class on ${DAY_NAMES[weekdayOf(date)]}`}
+              </h3>
+              <p style={{ margin: '0 auto', maxWidth: 540, fontSize: '0.95rem', lineHeight: 1.6, color: C.sub }}>
+                {closed
+                  ? <>This day is excluded from everyone's attendance{closureFor(date) && closureFor(date)!.from !== closureFor(date)!.to ? <>, as part of {prettyDay(closureFor(date)!.from)} to {prettyDay(closureFor(date)!.to)}</> : null}. Nobody is marked absent.</>
+                  : <>The {cls.classType === 'weekday' ? 'Morning' : 'Weekend'} class meets {daysText(meetDaysNow)}. {DAY_NAMES[weekdayOf(date)]} is not a class day, so nobody is marked absent.</>}
+              </p>
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 20 }}>
+                {prevDay && (
+                  <button style={{ ...ui.secondary, color: C.indigo, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => setDate(prevDay)}>
+                    <Chevron dir="left" />Go to the last class day: {prettyDay(prevDay)}
+                  </button>
+                )}
+                <button className="ap-q" style={{ ...ui.qBtn, marginLeft: 0, height: 40, padding: '0 12px', color: C.sub }} onClick={() => setShowAnyway(true)}>Show the class list anyway</button>
+              </div>
+            </div>
+          ) : (<>
           {isClosed(date) && (
             <div style={{ background: C.amberSoft, border: `1px solid #FDE68A`, color: C.amber, borderRadius: 12, padding: '10px 14px', marginBottom: 12, fontSize: '0.9rem' }}>
               <strong>{closureFor(date)?.label || 'No class'}</strong> — this day is excluded from everyone's attendance.
@@ -1544,32 +1759,58 @@ export function AttendancePortal() {
             </div>
           )}
 
-          <div style={ui.table}>
-            <div style={{ ...ui.thead, gridTemplateColumns: cols, gap: 10 }}>
-              <span>Student</span>
-              {cls.classType === 'weekday'
-                ? <><span>Mark</span><span>In</span><span>Out</span><span /></>
-                : <><span style={{ gridColumn: 'span 4' }}>Morning &amp; afternoon</span></>}
-            </div>
-
-            {loading ? (
-              <div style={{ padding: 20, color: C.faint }}>Loading…</div>
-            ) : students.length === 0 && visitors.length === 0 ? (
-              <div style={{ padding: '26px 20px', color: C.faint }}>
-                {query.trim()
-                  ? <>No student matches “{query.trim()}”.</>
-                  : <>No students in this class yet. Open <strong style={{ color: C.sub }}>Manage</strong> to add them.</>}
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))`, gap: 12, marginBottom: 14 }}>
+            {tiles.map(([label, n, color]) => (
+              <div key={label} style={ui.tile}>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: C.sub }}>{label}</div>
+                <div style={{ fontSize: '1.75rem', fontWeight: 700, color, fontVariantNumeric: 'tabular-nums', lineHeight: 1.25 }}>{loading ? '–' : n}</div>
               </div>
-            ) : students.map(stu => (
-              cls.classType === 'weekday' ? (
-                <div key={stu.id} style={{ ...ui.tr, gridTemplateColumns: cols, gap: 10 }}>
-                  <span style={{ fontWeight: 600 }}>
-                    {stu.name}
-                    {cls.hasSections && <span style={{ ...ui.sTag, marginLeft: 8 }}>S{stu.section}</span>}
-                  </span>
-                  {sess.map(se => <Session key={se} stu={stu} se={se} ctx={sessionCtx} />)}
-                </div>
-              ) : (
+            ))}
+          </div>
+
+          {sectionFilter}
+          {query.trim() && (
+            <p style={{ margin: '0 0 10px', fontSize: '0.9rem', color: C.sub }}>
+              {students.length} of {allForClass.length} students match “{query.trim()}”.
+            </p>
+          )}
+
+          {loading ? (
+            <div style={{ ...ui.card, padding: 20, color: C.faint }}>Loading…</div>
+          ) : students.length === 0 && visitors.length === 0 ? (
+            <div style={{ ...ui.card, padding: '26px 20px', color: C.faint }}>
+              {query.trim()
+                ? <>No student matches “{query.trim()}”.</>
+                : <>No students in this class yet. Open <strong style={{ color: C.sub }}>Manage</strong> to add them.</>}
+            </div>
+          ) : (<>
+            {sectionsShown.map(n => {
+              const list = students.filter(s0 => !n || s0.section === n);
+              if (!list.length) return null;
+              const here = list.filter(s0 => sess.some(se => logs[`${s0.id}:${se}`]?.check_in)).length;
+              const absent = list.filter(s0 => dayMarkOf(s0.id) === 'A').length;
+              return (
+                <div key={n} style={{ ...ui.card, overflowX: 'auto' }}>
+                  <div style={ui.cardHead}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+                      <h3 style={ui.cardTitle}>{n ? `Section ${n}` : 'Students'}</h3>
+                      <span style={ui.cardSub}>{list.length} student{list.length === 1 ? '' : 's'} · {here} here · {absent} absent</span>
+                    </div>
+                  </div>
+                  {cls.classType === 'weekday' ? (
+                    <div style={{ ...ui.colHead, gridTemplateColumns: cols, gap: 10 }}>
+                      <span>Student</span><span>Mark</span><span>In</span><span>Out</span><span />
+                    </div>
+                  ) : (
+                    <div style={{ ...ui.colHead, display: 'flex' }}>Student · morning and afternoon</div>
+                  )}
+                  {list.map((stu, i) => (
+                    cls.classType === 'weekday' ? (
+                      <div key={stu.id} style={{ ...ui.tr, gridTemplateColumns: cols, gap: 10, ...(i === list.length - 1 ? { borderBottom: 'none' } : {}) }}>
+                        <span style={{ fontWeight: 600 }}>{stu.name}</span>
+                        {sess.map(se => <Session key={se} stu={stu} se={se} ctx={sessionCtx} />)}
+                      </div>
+                    ) : (
                 // Weekend: two sessions, stacked so the row never runs off screen.
                 <div key={stu.id} style={{ padding: '10px 14px', borderBottom: `1px solid ${C.lineSoft}` }}>
                   <div style={{ fontWeight: 600, marginBottom: 8 }}>{stu.name}</div>
@@ -1582,15 +1823,27 @@ export function AttendancePortal() {
                     </div>
                   ))}
                 </div>
-              )
-            ))}
-
-            {visitors.length > 0 && (
-              <>
-                <div style={{ padding: '8px 18px', background: '#FFFBEB', borderTop: `1px solid ${C.lineSoft}`, borderBottom: `1px solid ${C.lineSoft}`, fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.7px', color: '#92400E', fontWeight: 700 }}>
-                  Visiting students today
+                    )
+                  ))}
                 </div>
-                {visitors.map(v => (
+              );
+            })}
+
+            {shownVisitors.length > 0 && (
+              <div style={{ ...ui.card, borderColor: '#FDE68A', overflowX: 'auto' }}>
+                <div style={{ ...ui.cardHead, background: '#FFFBEB', borderBottomColor: '#FDE68A' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+                    <h3 style={{ ...ui.cardTitle, color: '#92400E' }}>Visiting today</h3>
+                    <span style={ui.cardSub}>{shownVisitors.length} visiting student{shownVisitors.length === 1 ? '' : 's'}</span>
+                  </div>
+                  <button style={ui.tDanger} onClick={() => setPendingClearVisitors(true)}>Remove all visitors</button>
+                </div>
+                {cls.classType === 'weekday' && (
+                  <div style={{ ...ui.colHead, gridTemplateColumns: cols, gap: 10 }}>
+                    <span>Student</span><span>Mark</span><span>In</span><span>Out</span><span />
+                  </div>
+                )}
+                {shownVisitors.map(v => (
                   cls.classType === 'weekend' ? (
                     <div key={v.id} style={{ padding: '10px 14px', borderBottom: `1px solid ${C.lineSoft}`, background: '#FFFEF9' }}>
                       <div style={{ fontWeight: 600, marginBottom: 8, display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1670,25 +1923,24 @@ export function AttendancePortal() {
                   </div>
                   )
                 ))}
-                <div style={{ padding: '10px 18px', background: '#FFFEF9' }}>
-                  <button style={ui.tDanger} onClick={() => setPendingClearVisitors(true)}>Remove all visitors</button>
-                </div>
-              </>
+              </div>
             )}
-          </div>
+          </>)}
+          </>)}
         </>
-      )}
+        );
+      })()}
 
       {/* ================= MANAGE ================= */}
       {view === 'manage' && (
         <>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
             <div style={{ ...ui.seg, height: 36 }}>
-              <button style={{ ...ui.segBtn(manageMode === 'active'), height: 28 }} onClick={() => setManageMode('active')}>
-                Active · {allForClass.length}
+              <button aria-pressed={manageMode === 'active'} style={{ ...ui.segBtn(manageMode === 'active'), height: 28, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => setManageMode('active')}>
+                Active<CountPill n={allForClass.length} on={manageMode === 'active'} />
               </button>
-              <button style={{ ...ui.segBtn(manageMode === 'archived'), height: 28 }} onClick={() => setManageMode('archived')}>
-                Archived · {archivedCount}
+              <button aria-pressed={manageMode === 'archived'} style={{ ...ui.segBtn(manageMode === 'archived'), height: 28, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => setManageMode('archived')}>
+                Archived<CountPill n={archivedCount} on={manageMode === 'archived'} />
               </button>
             </div>
             {manageMode === 'active' && allForClass.length > 0 && (
@@ -1699,7 +1951,7 @@ export function AttendancePortal() {
                 </button>
                 <button style={{ ...ui.secondary, height: 36 }} onClick={() => printSlipsFor(allForClass)} disabled={codeBusy}
                   title="Print a code slip for every student in this class. Students without a code get one first.">
-                  Print code slips
+                  Print all code slips
                 </button>
                 <button style={{ ...ui.secondary, height: 36 }} onClick={() => setPendingArchiveAll(true)}
                   title="End of term: move the whole class to Archived. Their attendance is kept.">
@@ -1727,7 +1979,7 @@ export function AttendancePortal() {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <input
                 style={{ ...ui.input, height: 36, flex: 1, minWidth: 200 }}
-                placeholder="Student name"
+                placeholder="New student's name"
                 value={newName}
                 onChange={e => setNewName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') addStudent(); }}
@@ -1740,7 +1992,7 @@ export function AttendancePortal() {
                   ))}
                 </div>
               )}
-              <button style={{ ...ui.primary, height: 36 }} onClick={addStudent}>Add</button>
+              <button style={{ ...ui.primary, height: 36 }} onClick={addStudent}>Add student</button>
             </div>
 
             {!showBulk ? (
@@ -1767,31 +2019,50 @@ export function AttendancePortal() {
             )}
           </div>
 
-          <div style={{ ...ui.thead, gridTemplateColumns: manageCols, gap: 10, borderRadius: '12px 12px 0 0', border: `1px solid ${C.lineSoft}`, borderBottom: 'none', marginTop: 4 }}>
-            <span>Student</span>
-            {cls.hasSections && <span>Section</span>}
-            <span>Enrolled from</span>
-            <span>Make-ups</span>
-            <span title="The student's private code for the exam eligibility page">Code</span>
-            <span style={{ textAlign: 'right' }}>Actions</span>
-          </div>
-          <p style={{ margin: '0 0 8px', fontSize: '0.9rem', color: C.sub, display: 'none' }}>
-            {query.trim()
-              ? `${students.length} of ${allForClass.length} students match "${query.trim()}"`
-              : `${students.length} student${students.length === 1 ? '' : 's'}${sectionCounts ? ` · ${sectionCounts}` : ''}`}
-          </p>
+          {sectionFilter}
 
-          <div style={ui.table}>
-            {loading ? (
-              <div style={{ padding: 20, color: C.faint }}>Loading…</div>
-            ) : students.length === 0 ? (
-              <div style={{ padding: '26px 20px', color: C.faint }}>
-                {query.trim() ? `No student matches “${query.trim()}”.` : 'No students yet — add them above.'}
-              </div>
-            ) : students.map(stu => {
-              const editing = editingId === stu.id;
-              return (
-                <div key={stu.id} style={{ ...ui.tr, gridTemplateColumns: manageCols, gap: 10, background: editing ? C.bgSoft : '#fff' }}>
+          {loading ? (
+            <div style={{ ...ui.card, padding: 20, color: C.faint }}>Loading…</div>
+          ) : students.length === 0 ? (
+            <div style={{ ...ui.card, padding: '26px 20px', color: C.faint }}>
+              {query.trim() ? `No student matches “${query.trim()}”.` : 'No students yet — add them above.'}
+            </div>
+          ) : sectionsShown.map(n => {
+            const list = students.filter(s0 => !n || s0.section === n);
+            const wholeSection = allForClass.filter(s0 => !n || s0.section === n);
+            if (!list.length && query.trim()) return null;
+            const label = n ? `Section ${n}` : 'Students';
+            return (
+              <div key={n} style={ui.card}>
+                <div style={ui.cardHead}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+                    <h3 style={ui.cardTitle}>{label}</h3>
+                    <span style={ui.cardSub}>
+                      {query.trim() ? `${list.length} of ${wholeSection.length} students` : `${list.length} student${list.length === 1 ? '' : 's'}`}
+                    </span>
+                  </div>
+                  {n > 0 && wholeSection.length > 0 && (
+                    <button style={ui.tBtn} onClick={() => printSlipsFor(wholeSection)} disabled={codeBusy}
+                      title={`Print a code slip for every student in ${label}. Students without a code get one first.`}>
+                      Print slips for {label}
+                    </button>
+                  )}
+                </div>
+                <div style={{ ...ui.colHead, gridTemplateColumns: manageCols, gap: 10 }}>
+                  <span>Student</span>
+                  {cls.hasSections && <span>Section</span>}
+                  <span>Enrolled from</span>
+                  <span>Make-ups</span>
+                  <span title="The student's private code for the exam eligibility page">Code</span>
+                  <span />
+                </div>
+                {list.length === 0 ? (
+                  <div style={{ padding: '18px', color: C.faint, fontSize: '0.9rem' }}>No students in {label} yet.</div>
+                ) : list.map((stu, i) => {
+                  const editing = editingId === stu.id;
+                  const nMakeups = makeupsOf(stu.id).length;
+                  return (
+                <div key={stu.id} style={{ ...ui.tr, gridTemplateColumns: manageCols, gap: 10, background: editing ? C.bgSoft : '#fff', ...(i === list.length - 1 ? { borderBottom: 'none', borderRadius: '0 0 16px 16px' } : {}) }}>
                   {editing ? (
                     <input
                       style={{ ...ui.tInput, width: '100%', height: 32, fontSize: '0.92rem' }}
@@ -1804,31 +2075,23 @@ export function AttendancePortal() {
                   )}
 
                   {cls.hasSections && (
-                    <div style={ui.segSm}>
-                      {[1, 2].map(n => (
-                        <button key={n} style={ui.segSmBtn(stu.section === n)}
-                          onClick={() => stu.section !== n && moveToSection(stu.id, n)}>S{n}</button>
+                    <div style={{ ...ui.segSm, justifySelf: 'start' }} role="group" aria-label={`Section for ${stu.name}`}>
+                      {[1, 2].map(k => (
+                        <button key={k} aria-pressed={stu.section === k} style={ui.segSmBtn(stu.section === k)}
+                          onClick={() => stu.section !== k && moveToSection(stu.id, k)}
+                          title={stu.section === k ? `In Section ${k}` : `Move to Section ${k}`}>S{k}</button>
                       ))}
                     </div>
                   )}
 
-                  <input
-                    type="date"
-                    style={{ ...ui.tInput, width: 140 }}
-                    value={stu.enrolledFrom || ''}
-                    onChange={e => setEnrolledFrom(stu.id, e.target.value)}
-                    title="Class days before this date are not counted for this student. Leave blank to count from the start."
-                  />
+                  <EnrolledCell value={stu.enrolledFrom} onSave={v => setEnrolledFrom(stu.id, v)} />
 
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontWeight: makeupsOf(stu.id).length ? 700 : 400, color: makeupsOf(stu.id).length ? C.indigo : C.faint, minWidth: 14 }}>
-                      {makeupsOf(stu.id).length || '—'}
-                    </span>
-                    <button
-                      style={{ ...ui.tBtn, padding: '0 10px' }}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, justifySelf: 'start' }}>
+                    {nMakeups > 0 && <span style={{ fontWeight: 700, color: C.ink, minWidth: 10 }}>{nMakeups}</span>}
+                    <button className="ap-q" style={{ ...ui.qBtn, marginLeft: nMakeups ? 0 : -8 }}
                       onClick={() => { setMakeupFor({ id: stu.id, name: stu.name }); setMakeupDate(todayLocal()); setMakeupMsg(''); }}
                       title="Record a make-up class this student attended"
-                    >Add</button>
+                    ><PlusIcon />Add</button>
                   </span>
 
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -1861,18 +2124,34 @@ export function AttendancePortal() {
                         <button style={ui.tBtn} onClick={() => setEditingId(null)}>Cancel</button>
                       </>
                     ) : (
-                      <>
-                        <button style={ui.tBtn} onClick={() => { setEditingId(stu.id); setEditName(stu.name); }}>Rename</button>
-                        <button style={ui.tBtn} onClick={() => setPendingArchive(stu)}
-                          title="Move to Archived. Their attendance is kept and they can be restored.">Archive</button>
-                        <button style={ui.tDanger} onClick={() => setPendingDelete(stu)}>Delete</button>
-                      </>
+                      <div data-more-menu style={{ position: 'relative' }}>
+                        <button
+                          aria-haspopup="menu" aria-expanded={menuFor === stu.id}
+                          style={{ ...ui.tBtn, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 10px',
+                            ...(menuFor === stu.id ? { background: C.indigoSoft, color: '#4338CA', borderColor: '#C7D2FE' } : {}) }}
+                          onClick={() => setMenuFor(menuFor === stu.id ? null : stu.id)}
+                        ><DotsIcon />More</button>
+                        {menuFor === stu.id && (
+                          <div role="menu" style={ui.menu}>
+                            <button role="menuitem" className="ap-item" style={ui.menuItem}
+                              onClick={() => { setMenuFor(null); setEditingId(stu.id); setEditName(stu.name); }}>Rename</button>
+                            <button role="menuitem" className="ap-item" style={ui.menuItem}
+                              onClick={() => { setMenuFor(null); setPendingArchive(stu); }}
+                              title="Move to Archived. Their attendance is kept and they can be restored.">Archive</button>
+                            <div style={{ height: 1, margin: '4px 6px', background: C.lineSoft }} />
+                            <button role="menuitem" className="ap-del" style={{ ...ui.menuItem, color: C.red }}
+                              onClick={() => { setMenuFor(null); setPendingDelete(stu); }}>Delete</button>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            );
+          })}
           </>)}
 
           {manageMode === 'archived' && (

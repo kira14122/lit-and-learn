@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getSupabaseClient } from '../supabaseClient';
-import { windowFor, isCheckInOpen, nowInNewYork, todayInNewYork, type ScheduleConfig, DEFAULT_SCHEDULE, normaliseSchedule, type ClassLevels, normaliseLevels, classTitle, LEVEL_OPTIONS } from './attendanceScoring';
+import { windowFor, isCheckInOpen, nowInNewYork, todayInNewYork, rulesFor, type ScheduleConfig, DEFAULT_SCHEDULE, normaliseSchedule, type ClassLevels, normaliseLevels, classTitle, LEVEL_OPTIONS } from './attendanceScoring';
+import { SerifAmp } from './LitLearnLogo';
 
 // Public, no-login attendance check-in. Students scan the QR on the
 // classroom screen, find their name in a list, and CONFIRM before their
@@ -21,64 +22,94 @@ const HAS_SECTIONS: Record<ClassType, boolean> = {
   weekday: true,
   weekend: true,
 };
-// The hours shown here follow the saved schedule, so students never see
-// stale times after the teacher edits them in Settings.
-const classSub = (c: ClassType, sc: ScheduleConfig): string =>
-  c === 'weekday'
-    ? `Sections 1 & 2 · ${hm24To12(sc.weekday.checkinOpen)} – ${hm24To12(sc.weekday.sessionEnd)}`
-    : `Sections 1 & 2 · ${hm24To12(sc.weekend.morning.checkinOpen)} – ${hm24To12(sc.weekend.afternoon.sessionEnd)}`;
+// Under the class name: the sections and today's date. The hours are in the
+// status line, which follows the saved schedule.
+const classSub = (c: ClassType, today: string): string =>
+  `${HAS_SECTIONS[c] ? 'Sections 1 & 2 · ' : ''}${new Date(`${today}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`;
+
+// The Lit & Learn name and mark, as on the rest of the site. The ampersand is
+// the site's own outlined one, so it shows even if a web font is blocked.
+function Brand() {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
+      <svg width="30" height="29" viewBox="0 0 96 92" aria-hidden="true">
+        <path d="M48 4 C49.6 12 51.4 13.8 59.5 15.4 C51.4 17 49.6 18.8 48 27 C46.4 18.8 44.6 17 36.5 15.4 C44.6 13.8 46.4 12 48 4 Z" fill={INDIGO} />
+        <path d="M46 40 C36 31 20 28 5 32 L5 80 C20 76 36 79 46 87 Z" fill={INDIGO} />
+        <path d="M50 40 C60 31 76 28 91 32 L91 80 C76 76 60 79 50 87 Z" fill={INDIGO} />
+        <path d="M12 42 C23 39.5 35 41.5 41 46" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity="0.7" />
+        <path d="M84 42 C73 39.5 61 41.5 55 46" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity="0.7" />
+      </svg>
+      <span style={{ fontSize: '1.25rem', fontWeight: 600, letterSpacing: '-0.3px', color: '#0F172A', display: 'inline-flex', alignItems: 'baseline' }}>
+        Lit<span style={{ margin: '0 0.16em', display: 'inline-flex' }}><SerifAmp h="0.82em" color={INDIGO} bold /></span>Learn
+      </span>
+    </div>
+  );
+}
+const Chevron = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 'auto', flexShrink: 0 }}><path d="m9 18 6-6-6-6" /></svg>
+);
+const SearchIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true" style={{ position: 'absolute', left: 14, top: 15 }}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+);
+const PlusCircle = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#B45309" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>
+);
+const BigTick = () => (
+  <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke={GREEN} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Checked in"><path d="M20 6 9 17l-5-5" /></svg>
+);
 
 const s: Record<string, any> = {
-  page: { fontFamily: '"Fredoka", sans-serif', background: 'linear-gradient(180deg, #EEF2FF 0%, #F3F6F8 220px)', minHeight: '100vh', color: '#0F172A', padding: '28px 16px 64px', boxSizing: 'border-box' },
+  page: { fontFamily: '"Fredoka", sans-serif', background: '#F4F6FA', minHeight: '100vh', color: '#0F172A', padding: '22px 16px 64px', boxSizing: 'border-box' },
   wrap: { maxWidth: 560, margin: '0 auto' },
 
-  head: { textAlign: 'center', marginBottom: 20 },
-  kicker: { display: 'inline-block', background: '#fff', color: INDIGO, border: '1px solid #E0E7FF', borderRadius: 9999, padding: '5px 14px', fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.5px', textTransform: 'uppercase' as const, marginBottom: 12 },
-  title: { fontSize: '1.75rem', fontWeight: 600, letterSpacing: '-0.5px', margin: '0 0 4px' },
-  sub: { color: '#3F4C63', fontSize: '0.95rem', margin: 0 },
-
-  pill: (active: boolean) => ({ background: active ? INDIGO : '#fff', color: active ? '#fff' : '#3F4C63', border: active ? 'none' : '1px solid #E2E8F0', padding: '9px 20px', borderRadius: 9999, fontWeight: 600, fontSize: '0.92rem', cursor: 'pointer', fontFamily: 'inherit' }),
-
-  filterRow: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' as const, marginBottom: 12 },
-  chip: (active: boolean) => ({
-    fontFamily: 'inherit', cursor: 'pointer', borderRadius: 9999, padding: '8px 18px',
-    fontWeight: 600, fontSize: '0.88rem',
-    background: active ? INDIGO : '#fff', color: active ? '#fff' : '#3F4C63',
-    border: active ? 'none' : '1px solid #E2E8F0',
+  head: { textAlign: 'center', marginBottom: 18 },
+  title: { fontSize: '1.75rem', fontWeight: 600, letterSpacing: '-0.5px', margin: '18px 0 4px' },
+  sub: { color: '#64748B', fontSize: '0.95rem', margin: 0 },
+  status: (tone: 'green' | 'amber') => ({
+    display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 14, borderRadius: 18, padding: '7px 14px', textAlign: 'left',
+    fontSize: '0.88rem', fontWeight: 600,
+    background: tone === 'green' ? '#ECFDF5' : '#FFFBEB', color: tone === 'green' ? '#047857' : '#B45309',
   }),
-  search: { fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' as const, border: '1px solid #E2E8F0', borderRadius: 14, padding: '13px 16px', fontSize: '1rem', color: '#0F172A', background: '#fff', marginBottom: 12 },
-  list: { background: '#fff', border: '1px solid #EEF2F7', borderRadius: 20, overflow: 'hidden', boxShadow: '0 12px 40px -18px rgba(15,23,42,0.18)' },
-  row: (done: boolean) => ({
-    width: '100%', textAlign: 'left' as const, fontFamily: 'inherit', cursor: done ? 'default' : 'pointer',
+  statusDot: (tone: 'green' | 'amber') => ({ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: tone === 'green' ? '#10B981' : '#F59E0B' }),
+
+  // the white card that holds the list, and the one for messages
+  listCard: { background: '#fff', border: '1px solid #E2E8F0', borderRadius: 20, padding: 14, boxShadow: '0 1px 2px rgba(15,23,42,0.04)' },
+  card: { background: '#fff', border: '1px solid #E2E8F0', borderRadius: 20, padding: '36px 24px', textAlign: 'center' as const, color: '#3F4C63', boxShadow: '0 1px 2px rgba(15,23,42,0.04)' },
+  cardTitle: { fontSize: '1.15rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' },
+
+  seg: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4, background: '#F1F5F9', borderRadius: 12, padding: 4 },
+  segBtn: (active: boolean) => ({
+    height: 40, border: 'none', borderRadius: 9, cursor: 'pointer', fontFamily: 'inherit', fontSize: '1rem',
+    fontWeight: active ? 600 : 500, background: active ? '#fff' : 'transparent', color: active ? '#4338CA' : '#64748B',
+    boxShadow: active ? '0 1px 3px rgba(15,23,42,0.12)' : 'none',
+  }),
+  search: { fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' as const, height: 48, border: '1px solid #E2E8F0', borderRadius: 12, padding: '0 14px 0 42px', fontSize: '1rem', color: '#0F172A', background: '#fff' },
+  input: { fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' as const, height: 48, border: '1px solid #CBD5E1', borderRadius: 12, padding: '0 14px', fontSize: '1.02rem', color: '#0F172A', background: '#fff' },
+  label: { display: 'block', marginBottom: 6, fontSize: '0.88rem', fontWeight: 600, color: '#3F4C63' },
+  visitorBtn: { width: '100%', display: 'flex', alignItems: 'center', gap: 10, height: 48, margin: '8px 0 2px', padding: '0 14px', border: '1px solid #FDE68A', borderRadius: 12, background: '#FFFBEB', color: '#92400E', fontFamily: 'inherit', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer', textAlign: 'left' as const },
+  row: (done: boolean, last: boolean) => ({
+    width: '100%', minHeight: 56, textAlign: 'left' as const, fontFamily: 'inherit', cursor: done ? 'default' : 'pointer',
     display: 'flex', alignItems: 'center', gap: 12,
-    background: '#fff', border: 'none', borderBottom: '1px solid #F1F5F9',
-    padding: '14px 16px', transition: 'background 0.12s',
+    background: '#fff', border: 'none', borderBottom: last ? 'none' : '1px solid #F1F5F9',
+    padding: '8px 6px',
   }),
   // green check square, shown only once a student is checked in
-  avatar: (_done: boolean) => ({
-    width: 34, height: 34, borderRadius: 11, flexShrink: 0,
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    fontWeight: 700, fontSize: '0.95rem',
-    background: GREEN, color: '#fff',
-  }),
-  rowName: { fontWeight: 600, fontSize: '1.02rem', color: '#0F172A' },
-  sTag: { display: 'inline-block', background: '#EEF2F7', color: '#3F4C63', borderRadius: 6, padding: '1px 7px', fontSize: '0.72rem', fontWeight: 700, marginLeft: 8, verticalAlign: 'middle' },
+  avatar: { width: 32, height: 32, borderRadius: 10, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: GREEN, color: '#fff' },
+  rowName: { fontWeight: 600, fontSize: '1.05rem', color: '#0F172A' },
   stamp: { marginLeft: 'auto', background: '#ECFDF5', color: GREEN, borderRadius: 9999, padding: '5px 12px', fontWeight: 700, fontSize: '0.82rem', whiteSpace: 'nowrap' as const },
-  hint: { marginLeft: 'auto', color: '#64748B', fontSize: '0.85rem', whiteSpace: 'nowrap' as const },
+  note: { padding: '12px 14px', margin: '8px 0 2px', background: '#F8FAFC', borderRadius: 12, color: '#3F4C63', fontSize: '0.9rem', textAlign: 'center' as const, lineHeight: 1.5 },
 
-  card: { background: '#fff', borderRadius: 20, padding: '40px 24px', textAlign: 'center' as const, color: '#3F4C63', boxShadow: '0 12px 40px -18px rgba(15,23,42,0.18)' },
-
-  overlay: { position: 'fixed' as const, inset: 0, background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 999 },
-  sheet: { background: '#fff', borderRadius: '24px 24px 0 0', padding: '14px 24px calc(28px + env(safe-area-inset-bottom))', width: 'min(560px, 100vw)', boxSizing: 'border-box' as const, textAlign: 'center' as const },
-  grabber: { width: 40, height: 4, borderRadius: 9999, background: '#E2E8F0', margin: '0 auto 20px' },
+  overlay: { position: 'fixed' as const, inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 999 },
+  sheet: { background: '#fff', borderRadius: '24px 24px 0 0', padding: '12px 20px calc(28px + env(safe-area-inset-bottom))', width: 'min(560px, 100vw)', boxSizing: 'border-box' as const, textAlign: 'center' as const },
+  grabber: { width: 40, height: 5, borderRadius: 9999, background: '#E2E8F0', margin: '0 auto 18px' },
   bigName: { fontSize: '1.5rem', fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.4px' },
-  confirmBtn: { fontFamily: 'inherit', width: '100%', background: INDIGO, color: '#fff', border: 'none', borderRadius: 14, padding: '16px', fontWeight: 600, fontSize: '1.05rem', cursor: 'pointer', marginTop: 20, boxShadow: '0 10px 24px -8px rgba(79,70,229,0.5)' },
-  notMeBtn: { fontFamily: 'inherit', width: '100%', background: '#fff', color: '#3F4C63', border: '1px solid #E2E8F0', borderRadius: 14, padding: '14px', fontWeight: 600, fontSize: '0.98rem', cursor: 'pointer', marginTop: 10 },
+  confirmBtn: { fontFamily: 'inherit', width: '100%', height: 52, background: INDIGO, color: '#fff', border: 'none', borderRadius: 14, fontWeight: 600, fontSize: '1.05rem', cursor: 'pointer', marginTop: 20 },
+  notMeBtn: { fontFamily: 'inherit', width: '100%', height: 48, background: '#fff', color: '#3F4C63', border: '1px solid #E2E8F0', borderRadius: 14, fontWeight: 600, fontSize: '0.98rem', cursor: 'pointer', marginTop: 10 },
+  visitingTag: { display: 'inline-block', background: '#FFFBEB', color: '#92400E', border: '1px solid #FDE68A', borderRadius: 9999, padding: '3px 12px', fontSize: '0.8rem', fontWeight: 600 },
 
-  // The link to the exam eligibility page, under the list.
-  eligLink: { display: 'block', width: 'fit-content', margin: '22px auto 0', background: '#fff', color: INDIGO, border: '1px solid #E0E7FF', borderRadius: 9999, padding: '11px 20px', fontWeight: 600, fontSize: '0.95rem', textDecoration: 'none', boxShadow: '0 6px 18px -10px rgba(15,23,42,0.25)' },
-
-  toast: { position: 'fixed' as const, left: '50%', bottom: 'calc(24px + env(safe-area-inset-bottom))', transform: 'translateX(-50%)', background: '#0F172A', color: '#fff', borderRadius: 9999, padding: '12px 22px', fontWeight: 600, fontSize: '0.92rem', boxShadow: '0 12px 30px rgba(0,0,0,0.25)', zIndex: 1000, whiteSpace: 'nowrap' as const },
+  // the link to the exam eligibility page, the same width as the card
+  eligLink: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: 52, marginTop: 16, background: '#fff', color: INDIGO, border: '1px solid #E2E8F0', borderRadius: 14, fontWeight: 600, fontSize: '1rem', textDecoration: 'none' },
+  footNote: { margin: '14px 0 0', textAlign: 'center' as const, fontSize: '0.88rem', color: '#64748B' },
 };
 
 function toHM(iso: string): string {
@@ -92,7 +123,8 @@ function hm24To12(hm: string | undefined): string {
   if (!hm) return '';
   const [H, M] = hm.split(':').map(Number);
   const ampm = H >= 12 ? 'PM' : 'AM';
-  return `${H % 12 || 12}:${String(M).padStart(2, '0')} ${ampm}`;
+  // A no-break space, so a time never splits across two lines on a small phone.
+  return `${H % 12 || 12}:${String(M).padStart(2, '0')}\u00A0${ampm}`;
 }
 // This phone's ID: a random number made the first time the page opens and
 // kept in the browser. Supabase lets one phone check in one student a day.
@@ -176,7 +208,8 @@ export function CheckInPage() {
   const [vSection, setVSection] = useState('');
   const [vDone, setVDone] = useState<{ name: string; at: string } | null>(null);
   const [vConfirm, setVConfirm] = useState<{ name: string; level: string; section: string } | null>(null);
-  const [toast, setToast] = useState('');
+  // The "You're checked in" screen, shown right after a check-in.
+  const [justDone, setJustDone] = useState<{ name: string; detail: string; at: string; late: boolean; visiting?: string } | null>(null);
 
   const [clock, setClock] = useState<string>(nowInNewYork());
   // The day this page was opened. A page left open overnight is refused, so
@@ -192,7 +225,16 @@ export function CheckInPage() {
   const noCode = !params.t;
 
   const supabase = getSupabaseClient(); // no token -> anonymous/public
-  const info = { title: classTitle(levels, classType), sub: classSub(classType, schedule) };
+  const info = { title: classTitle(levels, classType), sub: classSub(classType, today) };
+  // The line under the date: open, and on time until when.
+  const rules = rulesFor(session, schedule);
+  // Two parts, so on a small phone the line breaks at the dot, not mid-idea.
+  const status: { tone: 'green' | 'amber'; parts: [string, string] } | null =
+    staleDay || noCode || !open ? null
+    : clock <= rules.graceEnd
+      ? { tone: 'green', parts: ['Check-in open', `on time until ${hm24To12(rules.graceEnd)}`] }
+      : { tone: 'amber', parts: [`Check-in open until ${hm24To12(rules.checkinClose)}`, `late after ${hm24To12(rules.graceEnd)}`] };
+  const isLateNow = () => nowInNewYork() > rules.graceEnd;
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -258,7 +300,7 @@ export function CheckInPage() {
       .from('attendance_students')
       .insert({ name, class_type: 'visitor', section: Number(sectionPick), active: true, visitor_level: label, visitor_date: today, visitor_class: vClass })
       .select('id').single();
-    if (e1 || !created) { setNotice('Could not add you right now — please tell your teacher.'); setSaving(false); return; }
+    if (e1 || !created) { setShowVisitor(false); setVConfirm(null); setNotice('Could not add you right now — please tell your teacher.'); setSaving(false); return; }
     const nowIso = new Date().toISOString();
     const { error: e2 } = await supabase.from('attendance_logs')
       .insert({ student_id: created.id, session, check_in: nowIso, token: params.t, device_id: device });
@@ -275,9 +317,8 @@ export function CheckInPage() {
     }
     saveDone(todayInNewYork(), name); setPhoneDone(name);
     setVDone({ name, at: toHM(nowIso) });
+    setJustDone({ name, detail: `In ${info.title} · Section ${sectionPick} today`, at: toHM(nowIso), late: isLateNow(), visiting: `Visiting student · ${level}` });
     setShowVisitor(false); setVConfirm(null); setVName(''); setVLevel(''); setVSection(''); setSaving(false);
-    setToast(`Checked in as visitor, ${name.split(' ')[0]} — ${toHM(nowIso)}`);
-    setTimeout(() => setToast(''), 3600);
   };
 
   const confirmCheckIn = async () => {
@@ -292,8 +333,11 @@ export function CheckInPage() {
     if (!error) {
       saveDone(todayInNewYork(), student.name); setPhoneDone(student.name);
       setDone(prev => ({ ...prev, [student.id]: nowIso }));
-      setToast(`You're checked in, ${student.name.split(' ')[0]} — ${toHM(nowIso)}`);
-      setTimeout(() => setToast(''), 3200);
+      setJustDone({
+        name: student.name,
+        detail: `${info.title}${HAS_SECTIONS[classType] ? ` · Section ${student.section}` : ''}`,
+        at: toHM(nowIso), late: isLateNow(),
+      });
     } else if (isPhoneUsed(error)) {
       setPhoneUsed(true);
     } else if (error.code === '23505') {
@@ -314,124 +358,120 @@ export function CheckInPage() {
     return HAS_SECTIONS[classType] ? st.section === section : true;
   });
 
+  const msgCard = (title: string, body: React.ReactNode) => (
+    <div style={s.card}>
+      <p style={s.cardTitle}>{title}</p>
+      <p style={{ margin: 0, lineHeight: 1.6 }}>{body}</p>
+    </div>
+  );
+
   return (
     <div style={s.page}>
       <div style={s.wrap}>
         <header style={s.head}>
-          <span style={s.kicker}>Attendance check-in</span>
+          <Brand />
           <h1 style={s.title}>{info.title}</h1>
           <p style={s.sub}>{info.sub}</p>
+          {status && !justDone && (
+            <span style={s.status(status.tone)}><span style={s.statusDot(status.tone)} />
+              <span><span style={{ whiteSpace: 'nowrap' }}>{status.parts[0]} ·</span> <span style={{ whiteSpace: 'nowrap' }}>{status.parts[1]}</span></span>
+            </span>
+          )}
         </header>
 
-        {staleDay ? (
-          <div style={s.card}>
-            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Please scan again</p>
-            <p style={{ margin: 0, lineHeight: 1.6 }}>
-              This page is from an earlier day.<br />
-              Please scan the QR code on the classroom screen again.
-            </p>
-          </div>
-        ) : noCode ? (
-          <div style={s.card}>
-            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Scan the QR code to check in</p>
-            <p style={{ margin: 0, lineHeight: 1.6 }}>
-              Please scan the QR code on the classroom screen with your phone camera.
-            </p>
-          </div>
-        ) : !open ? (
-          <div style={s.card}>
-            <p style={{ fontSize: '1.15rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Check-in is closed</p>
-            <p style={{ margin: 0, lineHeight: 1.6 }}>
-              It opens at {hm24To12(windowFor(session, schedule)?.open)} and closes at {hm24To12(windowFor(session, schedule)?.close)}.<br />
-              If you are here and it will not open, tell your teacher.
-            </p>
-          </div>
-        ) : phoneUsed ? (
-          <div style={s.card}>
-            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>This phone has already checked in today</p>
-            <p style={{ margin: 0, lineHeight: 1.6 }}>
-              {phoneDone ? <>It checked in <strong>{phoneDone}</strong>. </> : null}
-              Each phone can check in one student a day.<br />
-              If this is a mistake, please tell your teacher.
-            </p>
-          </div>
-        ) : notice ? (
-          <div style={s.card}>
-            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Please scan again</p>
-            <p style={{ margin: 0, lineHeight: 1.6 }}>{notice}</p>
-          </div>
-        ) : loading ? (
-          <div style={s.card}>Loading…</div>
-        ) : students.length === 0 && !visitorMode ? (
-          <div style={s.card}>No students on this list yet. Your teacher will add you.</div>
+        {justDone ? (
+          <>
+            <div style={{ ...s.card, padding: '32px 24px 26px' }}>
+              <div style={{ width: 88, height: 88, margin: '0 auto', borderRadius: '50%', background: '#ECFDF5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BigTick /></div>
+              <p style={{ fontSize: '1.75rem', fontWeight: 600, letterSpacing: '-0.5px', margin: '18px 0 6px', color: '#0F172A' }}>You're checked in</p>
+              <p style={{ fontSize: '1.25rem', fontWeight: 600, margin: 0, color: '#0F172A' }}>{justDone.name}</p>
+              {justDone.visiting && <p style={{ margin: '8px 0 0' }}><span style={s.visitingTag}>{justDone.visiting}</span></p>}
+              <p style={{ margin: '6px 0 0', fontSize: '0.95rem', color: '#64748B' }}>{justDone.detail}</p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12, margin: '20px 0 16px', padding: '14px 16px', background: '#F8FAFC', borderRadius: 14, textAlign: 'left' }}>
+                <div>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', color: '#64748B' }}>Time</div>
+                  <div style={{ marginTop: 4, fontSize: '1.25rem', fontWeight: 600, color: '#0F172A' }}>{justDone.at}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', color: '#64748B' }}>Status</div>
+                  <span style={{ display: 'inline-block', marginTop: 6, borderRadius: 9999, padding: '3px 12px', fontSize: '1rem', fontWeight: 600, background: justDone.late ? '#FFFBEB' : '#ECFDF5', color: justDone.late ? '#B45309' : '#047857' }}>
+                    {justDone.late ? 'Late' : 'On time'}
+                  </span>
+                </div>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.95rem', color: '#64748B' }}>You can close this page now.</p>
+            </div>
+            {!justDone.visiting && (
+              <a href={`/eligibility?c=${classType}`} style={s.eligLink}>Check my exam eligibility</a>
+            )}
+            <p style={s.footNote}>Wrong name? Please tell your teacher.</p>
+          </>
         ) : (
           <>
-            {HAS_SECTIONS[classType] && (
-              <div style={s.filterRow}>
-                <button style={s.chip(section === 1)} onClick={() => { setSection(1); setQuery(''); }}>Section 1</button>
-                <button style={s.chip(section === 2)} onClick={() => { setSection(2); setQuery(''); }}>Section 2</button>
+            {staleDay ? msgCard('Please scan again', <>This page is from an earlier day.<br />Please scan the QR code on the classroom screen again.</>)
+            : noCode ? msgCard('Scan the QR code to check in', <>Please scan the QR code on the classroom screen with your phone camera.</>)
+            : !open ? msgCard('Check-in is closed', <>It opens at {hm24To12(windowFor(session, schedule)?.open)} and closes at {hm24To12(windowFor(session, schedule)?.close)}.<br />If you are here and it will not open, tell your teacher.</>)
+            : phoneUsed ? msgCard('This phone has already checked in today', <>{phoneDone ? <>It checked in <strong>{phoneDone}</strong>. </> : null}Each phone can check in one student a day.<br />If this is a mistake, please tell your teacher.</>)
+            : notice ? msgCard('Please scan again', notice)
+            : loading ? <div style={s.card}>Loading…</div>
+            : students.length === 0 && !visitorMode ? <div style={s.card}>No students on this list yet. Your teacher will add you.</div>
+            : (
+              <div style={s.listCard}>
+                {HAS_SECTIONS[classType] && (
+                  <div role="group" aria-label="Section" style={s.seg}>
+                    {([1, 2] as const).map(n => (
+                      <button key={n} aria-pressed={section === n && !query} style={s.segBtn(section === n && !query)}
+                        onClick={() => { setSection(n); setQuery(''); }}>Section {n}</button>
+                    ))}
+                  </div>
+                )}
+
+                <label style={{ position: 'relative', display: 'block', marginTop: HAS_SECTIONS[classType] ? 12 : 0 }}>
+                  <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Search your name</span>
+                  <SearchIcon />
+                  <input style={s.search} placeholder="Search your name" value={query} onChange={e => setQuery(e.target.value)} />
+                </label>
+
+                {visitorMode && !vDone && !phoneDone && (
+                  <button style={s.visitorBtn} onClick={() => setShowVisitor(true)}><PlusCircle />Not on the list? Add your name</button>
+                )}
+                {phoneDone && (
+                  <div style={s.note}>This phone has checked in <strong>{phoneDone}</strong> today. Each phone can check in one student a day.</div>
+                )}
+                {vDone && (
+                  <div style={{ ...s.note, background: '#F0FDF4', color: '#065F46', fontWeight: 600 }}>{vDone.name} checked in as a visiting student · {vDone.at}</div>
+                )}
+
+                <div style={{ marginTop: 6 }}>
+                  {visible.length === 0 && (
+                    <div style={{ padding: '22px 10px', color: '#64748B', textAlign: 'center' }}>
+                      {students.length === 0
+                        ? 'No students on this list yet.'
+                        : query
+                        ? 'No match. Try fewer letters, or the other section.'
+                        : `No students in Section ${section}. Try the other section.`}
+                    </div>
+                  )}
+                  {visible.map((st, i) => {
+                    const isDone = !!done[st.id];
+                    return (
+                      <button key={st.id} style={s.row(isDone, i === visible.length - 1)}
+                        onClick={() => !isDone && setConfirming(st)} disabled={isDone}
+                        aria-label={isDone ? `${st.name}, checked in at ${toHM(done[st.id])}` : `Check in ${st.name}`}>
+                        {isDone && <span style={s.avatar}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span>}
+                        <span style={s.rowName}>{st.name}</span>
+                        {isDone ? <span style={s.stamp}>in {toHM(done[st.id])}</span> : <Chevron />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
-            <input
-              style={s.search}
-              placeholder="Search your name…"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-            />
-
-            <div style={s.list}>
-              {visible.length === 0 && (
-                <div style={{ padding: '22px 18px', color: '#64748B', textAlign: 'center' }}>
-                  {students.length === 0
-                    ? 'No students on this list yet.'
-                    : query
-                    ? 'No match. Try fewer letters, or the other section.'
-                    : `No students in Section ${section}. Try the other section.`}
-                </div>
-              )}
-              {phoneDone && (
-                <div style={{ padding: '12px 18px', background: '#F8FAFC', borderBottom: '1px solid #F1F5F9', color: '#3F4C63', fontSize: '0.9rem', textAlign: 'center' }}>
-                  This phone has checked in <strong>{phoneDone}</strong> today. Each phone can check in one student a day.
-                </div>
-              )}
-              {visitorMode && !vDone && !phoneDone && (
-                <button
-                  style={{ width: '100%', textAlign: 'center', fontFamily: 'inherit', cursor: 'pointer', background: '#FFFBEB', color: '#92400E', border: 'none', borderBottom: '1px solid #F1F5F9', padding: '13px 18px', fontWeight: 600, fontSize: '0.92rem' }}
-                  onClick={() => setShowVisitor(true)}
-                >Not on the list? Add your name ›</button>
-              )}
-              {vDone && (
-                <div style={{ padding: '14px 18px', background: '#F6FDF9', borderBottom: '1px solid #F1F5F9', color: '#065F46', fontWeight: 600 }}>
-                  ✓ {vDone.name} checked in as visitor · {vDone.at}
-                </div>
-              )}
-              {visible.map(st => {
-                const isDone = !!done[st.id];
-                return (
-                  <button
-                    key={st.id}
-                    style={s.row(isDone)}
-                    onClick={() => !isDone && setConfirming(st)}
-                    disabled={isDone}
-                  >
-                    {isDone && <span style={s.avatar(true)}>✓</span>}
-                    <span>
-                      <span style={s.rowName}>{st.name}</span>
-                      {HAS_SECTIONS[classType] && <span style={s.sTag}>S{st.section}</span>}
-                    </span>
-                    {isDone
-                      ? <span style={s.stamp}>in {toHM(done[st.id])}</span>
-                      : <span style={s.hint}>tap to check in ›</span>}
-                  </button>
-                );
-              })}
-            </div>
+            {/* Works in class and at home: it needs the student's own code, not this QR. */}
+            <a href={`/eligibility?c=${classType}`} style={s.eligLink}>Check my exam eligibility</a>
           </>
         )}
-
-        {/* Works in class and at home: it needs the student's own code, not this QR. */}
-        <a href={`/eligibility?c=${classType}`} style={s.eligLink}>Check my exam eligibility ›</a>
       </div>
 
       {/* visitor confirmation — check the details before recording */}
@@ -439,14 +479,14 @@ export function CheckInPage() {
         <div style={s.overlay} onClick={() => !saving && setVConfirm(null)}>
           <div style={s.sheet} onClick={e => e.stopPropagation()}>
             <div style={s.grabber} />
-            <p style={{ color: '#94A3B8', fontSize: '0.8rem', margin: '0 0 6px', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>
+            <p style={{ color: '#64748B', fontSize: '0.8rem', margin: '0 0 6px', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>
               Checking in as
             </p>
             <p style={s.bigName}>{vConfirm.name}</p>
             <p style={{ color: '#3F4C63', fontSize: '0.95rem', fontWeight: 500, margin: 0 }}>
               {vConfirm.level} · Section {vConfirm.section} · {hm24To12(clock)}
             </p>
-            <p style={{ color: '#64748B', fontSize: '0.85rem', margin: '10px 0 0' }}>
+            <p style={{ color: '#64748B', fontSize: '0.88rem', margin: '10px 0 0' }}>
               Visiting {info.title}
             </p>
             <button style={s.confirmBtn} onClick={submitVisitor} disabled={saving}>
@@ -464,41 +504,35 @@ export function CheckInPage() {
       {/* visitor sheet — walk-ins from a combined class */}
       {showVisitor && (
         <div style={s.overlay} onClick={() => !saving && setShowVisitor(false)}>
-          <div style={s.sheet} onClick={e => e.stopPropagation()}>
+          <div style={{ ...s.sheet, textAlign: 'left' }} onClick={e => e.stopPropagation()}>
             <div style={s.grabber} />
-            <p style={{ color: '#94A3B8', fontSize: '0.8rem', margin: '0 0 6px', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>
-              Visiting student
-            </p>
-            <p style={{ ...s.bigName, marginBottom: 14 }}>Add your name</p>
-            <input
-              style={{ ...s.search, marginBottom: 10 }}
-              placeholder="YOUR FULL NAME"
-              value={vName}
-              onChange={e => setVName(e.target.value.toUpperCase())}
-            />
-            <select
-              style={{ ...s.search, marginBottom: 10, appearance: 'none', cursor: 'pointer', color: vLevel ? '#0F172A' : '#94A3B8' }}
-              value={vLevel}
-              onChange={e => setVLevel(e.target.value)}
-            >
-              <option value="">Choose your level…</option>
-              {LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
-              {['1','2'].map(n => (
-                <button
-                  key={n}
-                  style={{
-                    flex: 1, fontFamily: 'inherit', cursor: 'pointer', borderRadius: 14, padding: '13px',
-                    fontWeight: 600, fontSize: '1rem',
-                    background: vSection === n ? INDIGO : '#fff',
-                    color: vSection === n ? '#fff' : '#3F4C63',
-                    border: vSection === n ? 'none' : '1px solid #E2E8F0',
-                  }}
-                  onClick={() => setVSection(n)}
-                >Section {n}</button>
-              ))}
+            <span style={s.visitingTag}>Visiting student</span>
+            <p style={{ ...s.bigName, margin: '10px 0 4px' }}>Add your name</p>
+            <p style={{ margin: '0 0 16px', fontSize: '0.95rem', color: '#64748B' }}>Only for students visiting from another class today.</p>
+
+            <label style={{ display: 'block', marginBottom: 12 }}>
+              <span style={s.label}>Your full name</span>
+              <input style={{ ...s.input, fontWeight: vName ? 600 : 400 }} placeholder="First and last name" value={vName}
+                onChange={e => setVName(e.target.value.toUpperCase())} autoComplete="name" />
+            </label>
+
+            <label style={{ display: 'block', marginBottom: 12 }}>
+              <span style={s.label}>Your level</span>
+              <select style={{ ...s.input, cursor: 'pointer', color: vLevel ? '#0F172A' : '#94A3B8' }} value={vLevel} onChange={e => setVLevel(e.target.value)}>
+                <option value="">Choose your level</option>
+                {LEVEL_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </label>
+
+            <div style={{ marginBottom: 4 }}>
+              <span style={s.label} id="visitor-section-label">Your section</span>
+              <div role="group" aria-labelledby="visitor-section-label" style={s.seg}>
+                {['1', '2'].map(n => (
+                  <button key={n} aria-pressed={vSection === n} style={s.segBtn(vSection === n)} onClick={() => setVSection(n)}>Section {n}</button>
+                ))}
+              </div>
             </div>
+
             <button
               style={{ ...s.confirmBtn, opacity: (vName.trim() && vLevel && vSection) ? 1 : 0.5 }}
               onClick={() => {
@@ -535,8 +569,6 @@ export function CheckInPage() {
           </div>
         </div>
       )}
-
-      {toast && <div style={s.toast}>{toast}</div>}
     </div>
   );
 }

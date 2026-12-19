@@ -5,6 +5,7 @@ import {
   type ClassLevels, type ClassType,
 } from './attendanceScoring';
 import { eligibilityFor, currentExam, type Exam, type Closure } from './attendanceEligibility';
+import { SerifAmp } from './LitLearnLogo';
 
 // Public, no-login page where a student checks their own exam eligibility.
 // Mounted at /eligibility, outside the app chrome and any Clerk gate, like
@@ -47,25 +48,53 @@ function writeStore(v: { s: string; k: string } | null) {
   try { v ? localStorage.setItem(STORE_KEY, JSON.stringify(v)) : localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
 }
 
+// The Lit & Learn name and mark, as on the rest of the site. The ampersand is
+// the site's own outlined one, so it shows even if a web font is blocked.
+function Brand() {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
+      <svg width="30" height="29" viewBox="0 0 96 92" aria-hidden="true">
+        <path d="M48 4 C49.6 12 51.4 13.8 59.5 15.4 C51.4 17 49.6 18.8 48 27 C46.4 18.8 44.6 17 36.5 15.4 C44.6 13.8 46.4 12 48 4 Z" fill={INDIGO} />
+        <path d="M46 40 C36 31 20 28 5 32 L5 80 C20 76 36 79 46 87 Z" fill={INDIGO} />
+        <path d="M50 40 C60 31 76 28 91 32 L91 80 C76 76 60 79 50 87 Z" fill={INDIGO} />
+        <path d="M12 42 C23 39.5 35 41.5 41 46" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity="0.7" />
+        <path d="M84 42 C73 39.5 61 41.5 55 46" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity="0.7" />
+      </svg>
+      <span style={{ fontSize: '1.25rem', fontWeight: 600, letterSpacing: '-0.3px', color: '#0F172A', display: 'inline-flex', alignItems: 'baseline' }}>
+        Lit<span style={{ margin: '0 0.16em', display: 'inline-flex' }}><SerifAmp h="0.82em" color={INDIGO} bold /></span>Learn
+      </span>
+    </div>
+  );
+}
+const Chevron = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 'auto', flexShrink: 0 }}><path d="m9 18 6-6-6-6" /></svg>
+);
+const SearchIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true" style={{ position: 'absolute', left: 14, top: 15 }}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+);
 const s: Record<string, any> = {
-  page: { fontFamily: '"Fredoka", sans-serif', background: 'linear-gradient(180deg, #EEF2FF 0%, #F3F6F8 220px)', minHeight: '100vh', color: '#0F172A', padding: '28px 16px 64px', boxSizing: 'border-box' },
+  page: { fontFamily: '"Fredoka", sans-serif', background: '#F4F6FA', minHeight: '100vh', color: '#0F172A', padding: '22px 16px 64px', boxSizing: 'border-box' },
   wrap: { maxWidth: 560, margin: '0 auto' },
   head: { textAlign: 'center', marginBottom: 20 },
-  kicker: { display: 'inline-block', background: '#fff', color: INDIGO, border: '1px solid #E0E7FF', borderRadius: 9999, padding: '5px 14px', fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.5px', textTransform: 'uppercase' as const, marginBottom: 12 },
   title: { fontSize: '1.75rem', fontWeight: 600, letterSpacing: '-0.5px', margin: '0 0 4px' },
   sub: { color: '#3F4C63', fontSize: '0.98rem', margin: 0, lineHeight: 1.5 },
   card: { background: '#fff', borderRadius: 20, padding: '28px 22px', color: '#3F4C63', boxShadow: '0 12px 40px -18px rgba(15,23,42,0.18)' },
-  filterRow: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' as const, marginBottom: 12 },
-  chip: (active: boolean) => ({
-    fontFamily: 'inherit', cursor: 'pointer', borderRadius: 9999, padding: '9px 18px', fontWeight: 600, fontSize: '0.92rem',
-    background: active ? INDIGO : '#fff', color: active ? '#fff' : '#3F4C63', border: active ? 'none' : '1px solid #E2E8F0',
+  // the name list: the same look as the check-in page
+  listCard: { background: '#fff', border: '1px solid #E2E8F0', borderRadius: 20, padding: 14, boxShadow: '0 1px 2px rgba(15,23,42,0.04)' },
+  seg: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4, background: '#F1F5F9', borderRadius: 12, padding: 4 },
+  segBtn: (active: boolean) => ({
+    height: 40, border: 'none', borderRadius: 9, cursor: 'pointer', fontFamily: 'inherit', fontSize: '1rem', padding: '0 6px',
+    fontWeight: active ? 600 : 500, background: active ? '#fff' : 'transparent', color: active ? '#4338CA' : '#64748B',
+    boxShadow: active ? '0 1px 3px rgba(15,23,42,0.12)' : 'none', whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis',
   }),
-  search: { fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' as const, border: '1px solid #E2E8F0', borderRadius: 14, padding: '14px 16px', fontSize: '1.05rem', color: '#0F172A', background: '#fff', marginBottom: 12 },
-  list: { background: '#fff', border: '1px solid #EEF2F7', borderRadius: 20, overflow: 'hidden', boxShadow: '0 12px 40px -18px rgba(15,23,42,0.18)' },
-  row: { width: '100%', textAlign: 'left' as const, fontFamily: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, background: '#fff', border: 'none', borderBottom: '1px solid #F1F5F9', padding: '16px 18px' },
+  search: { fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' as const, height: 48, border: '1px solid #E2E8F0', borderRadius: 12, padding: '0 14px 0 42px', fontSize: '1rem', color: '#0F172A', background: '#fff' },
+  row: (last: boolean) => ({
+    width: '100%', minHeight: 56, textAlign: 'left' as const, fontFamily: 'inherit', cursor: 'pointer',
+    display: 'flex', alignItems: 'center', gap: 12, background: '#fff', border: 'none',
+    borderBottom: last ? 'none' : '1px solid #F1F5F9', padding: '8px 6px',
+  }),
   rowName: { fontWeight: 600, fontSize: '1.05rem', color: '#0F172A' },
-  sTag: { display: 'inline-block', background: '#EEF2F7', color: '#3F4C63', borderRadius: 6, padding: '1px 7px', fontSize: '0.72rem', fontWeight: 700, marginLeft: 8, verticalAlign: 'middle' },
-  hint: { marginLeft: 'auto', color: '#64748B', fontSize: '0.88rem', whiteSpace: 'nowrap' as const },
+  rowSub: { display: 'block', marginTop: 2, fontSize: '0.85rem', fontWeight: 500, color: '#64748B' },
   bigName: { fontSize: '1.45rem', fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.3px', textAlign: 'center' as const, color: '#0F172A' },
   codeInput: { fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' as const, border: '2px solid #C7D2FE', borderRadius: 16, padding: '16px', fontSize: '2rem', fontWeight: 600, letterSpacing: '0.35em', textAlign: 'center' as const, color: '#0F172A', background: '#fff', margin: '18px 0 12px' },
   primary: { fontFamily: 'inherit', width: '100%', background: INDIGO, color: '#fff', border: 'none', borderRadius: 14, padding: '17px', fontWeight: 600, fontSize: '1.1rem', cursor: 'pointer', boxShadow: '0 10px 24px -8px rgba(79,70,229,0.5)' },
@@ -196,7 +225,8 @@ export function EligibilityPage() {
 
   const header = (title: string, sub?: string) => (
     <header style={s.head}>
-      <span style={s.kicker}>Exam eligibility</span>
+      <Brand />
+      <div style={{ margin: '14px 0 6px', fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.8px', textTransform: 'uppercase', color: '#64748B' }}>Exam eligibility</div>
       <h1 style={s.title}>{title}</h1>
       {sub && <p style={s.sub}>{sub}</p>}
     </header>
@@ -213,33 +243,48 @@ export function EligibilityPage() {
             {header('Can I take the exam?', 'Find your name, then type your private code.')}
             {notice && <div style={s.info}>{notice}</div>}
             {error && <div style={s.error}>{error}</div>}
-            {hasWeekend && !askedClass && (
-              <div style={s.filterRow}>
-                {(['weekday', 'weekend'] as const).map(c => (
-                  <button key={c} style={s.chip(classType === c)} onClick={() => { setClassType(c); setQuery(''); }}>{classTitle(levels, c)}</button>
-                ))}
-              </div>
-            )}
-            <div style={s.filterRow}>
-              <button style={s.chip(section === 1)} onClick={() => { setSection(1); setQuery(''); }}>Section 1</button>
-              <button style={s.chip(section === 2)} onClick={() => { setSection(2); setQuery(''); }}>Section 2</button>
-            </div>
-            <input style={s.search} placeholder="Search your name…" value={query} onChange={e => setQuery(e.target.value)} />
-            <div style={s.list}>
-              {visible.length === 0 && (
-                <div style={{ padding: '22px 18px', color: '#64748B', textAlign: 'center' }}>
-                  {q ? 'No match. Try fewer letters.' : `No names in Section ${section}. Try the other section.`}
+            <div style={s.listCard}>
+              {hasWeekend && !askedClass && (
+                <div role="group" aria-label="Class" style={{ ...s.seg, marginBottom: 8 }}>
+                  {(['weekday', 'weekend'] as const).map(c => (
+                    <button key={c} aria-pressed={classType === c && !q}
+                      // On a small phone the class name wraps rather than being cut off.
+                      style={{ ...s.segBtn(classType === c && !q), height: 'auto', minHeight: 40, padding: '6px', whiteSpace: 'normal', lineHeight: 1.15 }}
+                      onClick={() => { setClassType(c); setQuery(''); }}>{classTitle(levels, c)}</button>
+                  ))}
                 </div>
               )}
-              {visible.map(r => (
-                <button key={r.id} style={s.row} onClick={() => { setPicked(r); setCode(''); setError(''); setNotice(''); setView('code'); }}>
-                  <span>
-                    <span style={s.rowName}>{r.name}</span>
-                    <span style={s.sTag}>S{r.section}</span>
-                  </span>
-                  <span style={s.hint}>this is me ›</span>
-                </button>
-              ))}
+              <div role="group" aria-label="Section" style={s.seg}>
+                {([1, 2] as const).map(n => (
+                  <button key={n} aria-pressed={section === n && !q} style={s.segBtn(section === n && !q)}
+                    onClick={() => { setSection(n); setQuery(''); }}>Section {n}</button>
+                ))}
+              </div>
+
+              <label style={{ position: 'relative', display: 'block', marginTop: 12 }}>
+                <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Search your name</span>
+                <SearchIcon />
+                <input style={s.search} placeholder="Search your name" value={query} onChange={e => setQuery(e.target.value)} />
+              </label>
+
+              <div style={{ marginTop: 6 }}>
+                {visible.length === 0 && (
+                  <div style={{ padding: '22px 10px', color: '#64748B', textAlign: 'center' }}>
+                    {q ? 'No match. Try fewer letters.' : `No names in Section ${section}. Try the other section.`}
+                  </div>
+                )}
+                {visible.map((r, i) => (
+                  <button key={r.id} style={s.row(i === visible.length - 1)} aria-label={`Choose ${r.name}`}
+                    onClick={() => { setPicked(r); setCode(''); setError(''); setNotice(''); setView('code'); }}>
+                    <span style={{ minWidth: 0 }}>
+                      <span style={s.rowName}>{r.name}</span>
+                      {/* A search looks in every class and section, so say which. */}
+                      {q && <span style={s.rowSub}>{hasWeekend ? `${classTitle(levels, r.classType)} · ` : ''}Section {r.section}</span>}
+                    </span>
+                    <Chevron />
+                  </button>
+                ))}
+              </div>
             </div>
           </>
         )}
