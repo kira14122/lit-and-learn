@@ -270,7 +270,7 @@ export function CheckInPage() {
     if (e2) {
       // The code ran out (or the page is old): do not claim they are checked in.
       setShowVisitor(false); setVConfirm(null); setSaving(false);
-      setNotice('That code is out of date — please scan the code on the screen again.');
+      setNotice('That QR code is out of date — please scan the QR code on the classroom screen again.');
       return;
     }
     saveDone(todayInNewYork(), name); setPhoneDone(name);
@@ -299,7 +299,7 @@ export function CheckInPage() {
     } else if (error.code === '23505') {
       await load(); // already in earlier — keep their first, real time
     } else {
-      setNotice('That code is out of date — please scan the code on the screen again.');
+      setNotice('That QR code is out of date — please scan the QR code on the classroom screen again.');
     }
     setSaving(false);
     setConfirming(null);
@@ -328,14 +328,14 @@ export function CheckInPage() {
             <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Please scan again</p>
             <p style={{ margin: 0, lineHeight: 1.6 }}>
               This page is from an earlier day.<br />
-              Please scan the code on the classroom screen again.
+              Please scan the QR code on the classroom screen again.
             </p>
           </div>
         ) : noCode ? (
           <div style={s.card}>
-            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Scan the code to check in</p>
+            <p style={{ fontSize: '1.1rem', fontWeight: 600, margin: '0 0 8px', color: '#0F172A' }}>Scan the QR code to check in</p>
             <p style={{ margin: 0, lineHeight: 1.6 }}>
-              Please scan the code on the classroom screen with your phone camera.
+              Please scan the QR code on the classroom screen with your phone camera.
             </p>
           </div>
         ) : !open ? (

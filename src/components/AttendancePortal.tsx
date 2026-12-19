@@ -701,7 +701,7 @@ export function AttendancePortal() {
           <div class="cl">${esc(cls.title)}${cls.hasSections ? ` · Section ${st.section}` : ''}</div>
           <div class="lb">Your private code</div>
           <div class="code">${fmtCode(code)}</div>
-          <div class="how">Scan the square to check your exam eligibility, or go to <b>${esc(host)}/eligibility</b></div>
+          <div class="how">Scan the QR code to check your exam eligibility, or go to <b>${esc(host)}/eligibility</b></div>
           <div class="keep">Keep this code private.</div>
         </div>
       </div>`;
@@ -2381,7 +2381,7 @@ export function AttendancePortal() {
           <div style={{ background: '#fff', borderRadius: 20, padding: '28px 30px', width: 'min(430px, 90vw)', boxShadow: '0 24px 60px -12px rgba(0,0,0,0.3)', fontFamily: 'inherit' }} onClick={e => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 8px', fontSize: '1.25rem', fontWeight: 600 }}>New code for {pendingNewCode.name}?</h3>
             <p style={{ margin: '0 0 22px', color: C.sub, lineHeight: 1.6, fontSize: '0.92rem' }}>
-              The old code stops working straight away, and any phone that remembered it will ask for the new one.
+              The old code stops working straight away, and any device that remembered it will ask for the new one.
               Use this when a code is lost or shared. Then print a new slip with <strong>Slip</strong>.
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>

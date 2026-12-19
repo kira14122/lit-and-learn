@@ -22,7 +22,11 @@ import { eligibilityFor, currentExam, type Exam, type Closure } from './attendan
 // teacher's Exams tab, so the two can never disagree.
 
 const INDIGO = '#4F46E5';
-const STORE_KEY = 'll_eligibility_me';           // { s: studentId, k: code } on this phone
+// A computer with a mouse or trackpad (not a phone or tablet).
+function onComputer(): boolean {
+  try { return window.matchMedia('(hover: hover) and (pointer: fine)').matches; } catch { return false; }
+}
+const STORE_KEY = 'll_eligibility_me';           // { s: studentId, k: code } on this device
 
 interface RosterRow { id: string; name: string; section: number; classType: ClassType; }
 interface Result {
@@ -90,7 +94,9 @@ export function EligibilityPage() {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<RosterRow | null>(null);
   const [code, setCode] = useState('');
-  const [remember, setRemember] = useState(true);
+  // Ticked on phones and tablets. Unticked on computers, which may be shared
+  // (a library or school PC), so the next person does not see this result.
+  const [remember, setRemember] = useState(() => !onComputer());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -112,7 +118,7 @@ export function EligibilityPage() {
       if (fromMemory) {
         // The teacher has made a new code, or the student was archived.
         writeStore(null); setMe(null);
-        setNotice('Your code has changed. Please choose your name and type your new code.');
+        setNotice('Your code has changed. Please choose your name and type the code on your new slip.');
         setView('pick');
       } else {
         const left = typeof data.left === 'number' ? data.left : null;
@@ -166,7 +172,7 @@ export function EligibilityPage() {
       if (qs && qk) {
         // From the slip's QR. Take the code out of the address bar at once.
         try { window.history.replaceState(null, '', window.location.pathname + (askedClass ? `?c=${askedClass}` : '')); } catch { /* ignore */ }
-        if (await check(qs, qk, true)) return;
+        if (await check(qs, qk, !onComputer())) return;
         setView('pick'); return;
       }
       const saved = readStore();
@@ -241,7 +247,7 @@ export function EligibilityPage() {
         {/* ── 2. Type your code ───────────────────────────────────────── */}
         {view === 'code' && picked && (
           <>
-            {header('Type your code')}
+            {header('Type your private code')}
             <div style={s.card}>
               <p style={s.bigName}>{picked.name}</p>
               <p style={{ ...s.sub, textAlign: 'center' }}>{classTitle(levels, picked.classType)} · Section {picked.section}</p>
@@ -255,7 +261,7 @@ export function EligibilityPage() {
               {error && <div style={s.error}>{error}</div>}
               <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: '0.95rem', color: '#3F4C63', margin: '0 0 16px', cursor: 'pointer' }}>
                 <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} style={{ width: 18, height: 18 }} />
-                Remember me on this phone
+                Remember me on this device
               </label>
               <button style={{ ...s.primary, opacity: digits.length === 6 && !busy ? 1 : 0.5 }}
                 disabled={digits.length !== 6 || busy}
