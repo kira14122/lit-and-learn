@@ -256,6 +256,9 @@ export function AttendancePortal() {
   const [pendingNewCode, setPendingNewCode] = useState<Student | null>(null);
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeMsg, setCodeMsg] = useState('');
+  const [codeNote, setCodeNote] = useState('');   // a short "done" message, not an error
+  // Students locked out of the eligibility page after 5 wrong codes in an hour.
+  const [locked, setLocked] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<'today' | 'manage' | 'records' | 'exams'>('today');
   const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toLocaleDateString('en-CA'); };
   const [rStart, setRStart] = useState<string>(monthStart());
@@ -397,6 +400,17 @@ export function AttendancePortal() {
     const codeMap: Record<string, string> = {};
     (codeRows || []).forEach((r: any) => { codeMap[r.student_id] = r.code; });
     setCodes(codeMap);
+
+    // Who is locked right now: 5 or more wrong codes in the last hour, the
+    // same rule Supabase uses on the student page.
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const { data: failRows } = await sb.from('attendance_code_attempts')
+      .select('student_id').eq('ok', false).gte('attempted_at', since);
+    const fails: Record<string, number> = {};
+    (failRows || []).forEach((r: any) => { fails[r.student_id] = (fails[r.student_id] || 0) + 1; });
+    const lockMap: Record<string, boolean> = {};
+    Object.keys(fails).forEach(id => { if (fails[id] >= 5) lockMap[id] = true; });
+    setLocked(lockMap);
 
     const { data: schedRow } = await sb.from('attendance_settings').select('value').eq('key', 'schedule').maybeSingle();
     const sc = normaliseSchedule(schedRow?.value);
@@ -644,6 +658,17 @@ export function AttendancePortal() {
     setCodeMsg('');
     setCodeBusy(false);
     return next;
+  };
+  // Lets a locked student try again with the same code (no new slip needed).
+  const unlockCode = async (stu: Student) => {
+    setCodeBusy(true); setCodeMsg(''); setCodeNote('');
+    const sb = await authed();
+    const { error } = await sb.from('attendance_code_attempts').delete().eq('student_id', stu.id);
+    setCodeBusy(false);
+    if (error) { setCodeMsg(`Could not unlock: ${error.message}`); return; }
+    setLocked(prev => { const next = { ...prev }; delete next[stu.id]; return next; });
+    setCodeNote(`${stu.name} is unlocked and can try again. The code has not changed.`);
+    setTimeout(() => setCodeNote(''), 8000);
   };
   const confirmNewCode = async () => {
     if (!pendingNewCode) return;
@@ -1685,6 +1710,17 @@ export function AttendancePortal() {
           </div>
           {archiveMsg && <div style={{ margin: '0 0 10px', fontSize: '0.88rem', color: C.red }}>{archiveMsg}</div>}
           {codeMsg && <div style={{ margin: '0 0 10px', fontSize: '0.88rem', color: C.red }}>{codeMsg}</div>}
+          {codeNote && <div style={{ margin: '0 0 10px', fontSize: '0.88rem', color: C.green }}>{codeNote}</div>}
+          {manageMode === 'active' && (() => {
+            const lockedNames = allForClass.filter(st => locked[st.id]).map(st => st.name);
+            if (!lockedNames.length) return null;
+            return (
+              <div style={{ background: C.amberSoft, border: '1px solid #FDE68A', color: C.amber, borderRadius: 12, padding: '10px 14px', marginBottom: 12, fontSize: '0.9rem' }}>
+                <strong>{lockedNames.length === 1 ? '1 student is' : `${lockedNames.length} students are`} locked</strong> after 5 wrong codes on the eligibility page: {lockedNames.join(', ')}.
+                {' '}Press <strong>Unlock</strong> on the row to let them try again with the same code. The lock also ends by itself after an hour.
+              </div>
+            );
+          })()}
 
           {manageMode === 'active' && (<>
           <div style={ui.addCard}>
@@ -1798,9 +1834,15 @@ export function AttendancePortal() {
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     {codes[stu.id] ? (
                       <>
-                        <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, letterSpacing: '0.5px', minWidth: 62, color: showCodes ? C.ink : C.faint }}>
-                          {showCodes ? fmtCode(codes[stu.id]) : '••• •••'}
-                        </span>
+                        {locked[stu.id] ? (
+                          <button style={{ ...ui.tBtn, padding: '0 8px', minWidth: 62, background: C.amberSoft, color: C.amber, borderColor: C.amber }}
+                            onClick={() => unlockCode(stu)} disabled={codeBusy}
+                            title="Locked after 5 wrong codes. Unlock lets the student try again with the same code.">Unlock</button>
+                        ) : (
+                          <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, letterSpacing: '0.5px', minWidth: 62, color: showCodes ? C.ink : C.faint }}>
+                            {showCodes ? fmtCode(codes[stu.id]) : '••• •••'}
+                          </span>
+                        )}
                         <button style={{ ...ui.tBtn, padding: '0 8px' }} onClick={() => setPendingNewCode(stu)}
                           title="Make a new code. The old one stops working straight away.">New</button>
                         <button style={{ ...ui.tBtn, padding: '0 8px' }} onClick={() => printSlipsFor([stu])}
