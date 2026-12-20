@@ -84,7 +84,8 @@ const unitKey = (u: any): string => unitLabel(u).toLowerCase();
 const RECENT_DAYS = 30;
 const isRecent = (f: { last_downloaded_at?: string | null }) =>
   !!f.last_downloaded_at && Date.now() - new Date(f.last_downloaded_at).getTime() < RECENT_DAYS * 24 * 60 * 60 * 1000;
-const needsDetails = (f: LibFile) => !f.skill || !f.level || !f.type;
+// Level and unit are optional: a file can suit any level
+const needsDetails = (f: LibFile) => !f.skill || !f.type;
 const canPreview = (f: LibFile) => {
   const e = extOf(f.file_name);
   return e === 'PDF' || ['PNG', 'JPG', 'JPEG', 'GIF', 'WEBP'].includes(e);
@@ -832,7 +833,7 @@ export const MyLibrary: React.FC = () => {
 
             {view === 'needs' && visible.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', marginBottom: '12px', padding: '14px 16px', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '14px', fontSize: '15px', color: '#78350F', lineHeight: 1.45 }}>
-                <span style={{ flex: '1 1 360px' }}>These files are missing a material, skill or level, so they do not show up when you filter. Select them and choose Edit details.</span>
+                <span style={{ flex: '1 1 360px' }}>These files are missing a skill or a material, so they do not show up when you filter. Select them and choose Edit details.</span>
                 <button onClick={() => setSelected(new Set(visible.map(f => f.id)))} style={{ height: '38px', padding: '0 14px', border: '1px solid #FCD34D', borderRadius: '10px', background: '#fff', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#78350F', cursor: 'pointer' }}>Select all {visible.length}</button>
               </div>
             )}
@@ -887,7 +888,7 @@ export const MyLibrary: React.FC = () => {
                               ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#334155' }}><span style={{ width: '8px', height: '8px', borderRadius: '50%', background: SKILL_DOT[f.skill] || '#94A3B8' }} />{f.skill}</span>
                               : missing('Missing')}
                           </td>
-                          <td style={{ ...td, color: '#334155' }}>{f.level || missing('Missing')}</td>
+                          <td style={{ ...td, color: f.level ? '#334155' : '#94A3B8' }}>{f.level || <span title="Any level">—</span>}</td>
                           <td style={{ ...td, color: '#334155', whiteSpace: 'nowrap' }}>{unitLabel(f.unit)}</td>
                           <td style={{ ...td, color: '#64748B', whiteSpace: 'nowrap' }}>{fmtSize(f.file_size)}</td>
                           <td style={{ ...td, color: '#64748B', whiteSpace: 'nowrap' }}>{fmtDate(f.created_at)}</td>
@@ -1099,9 +1100,9 @@ export const MyLibrary: React.FC = () => {
                     {MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}</option>)}
                   </select>
                 </label>
-                <label style={S.label}>Level
+                <label style={S.label}>Level <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
                   <select value={uLevel} onChange={e => setULevel(e.target.value)} style={S.field}>
-                    <option value="">Choose later</option>
+                    <option value="">Any level</option>
                     {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
                   </select>
                 </label>
@@ -1151,8 +1152,8 @@ export const MyLibrary: React.FC = () => {
               <label style={S.label}>Skill
                 <select value={fSkill} onChange={e => setFSkill(e.target.value)} style={S.field}><option value="">—</option>{SKILLS.map(s => <option key={s} value={s}>{s}</option>)}</select>
               </label>
-              <label style={S.label}>Level
-                <select value={fLevel} onChange={e => setFLevel(e.target.value)} style={S.field}><option value="">—</option>{LEVELS.map(l => <option key={l} value={l}>{l}</option>)}</select>
+              <label style={S.label}>Level <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+                <select value={fLevel} onChange={e => setFLevel(e.target.value)} style={S.field}><option value="">Any level</option>{LEVELS.map(l => <option key={l} value={l}>{l}</option>)}</select>
               </label>
               <label style={S.label}>Material
                 <select value={fType} onChange={e => setFType(e.target.value)} style={S.field}><option value="">—</option>{MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}</option>)}</select>
