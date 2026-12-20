@@ -77,8 +77,13 @@ const extOf     = (name?: string | null): string => {
 const unitLabel = (u: any): string => {
   const v = (u || '').toString().trim();
   if (!v) return '';
-  return /^unit/i.test(v) ? v : `Unit ${v}`;
+  const m = v.match(/^unit\s*(.*)$/i);
+  return m ? `Unit ${m[1]}`.trim() : `Unit ${v}`;
 };
+const unitKey = (u: any): string => unitLabel(u).toLowerCase();
+const RECENT_DAYS = 30;
+const isRecent = (f: { last_downloaded_at?: string | null }) =>
+  !!f.last_downloaded_at && Date.now() - new Date(f.last_downloaded_at).getTime() < RECENT_DAYS * 24 * 60 * 60 * 1000;
 const needsDetails = (f: LibFile) => !f.skill || !f.level || !f.type;
 const canPreview = (f: LibFile) => {
   const e = extOf(f.file_name);
@@ -202,6 +207,8 @@ export const MyLibrary: React.FC = () => {
   const [copied, setCopied]         = useState(false);
   const [qrFull, setQrFull]         = useState(false);
   const qrFullRef = useRef<HTMLDivElement>(null);
+  const previewIdRef = useRef<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [confirm, setConfirm]       = useState<Confirm | null>(null);
   const [toast, setToast]           = useState<Toast | null>(null);
 
@@ -218,12 +225,19 @@ export const MyLibrary: React.FC = () => {
     if (showLoading) setLoading(true);
     try {
       const supabase = await sb();
-      const { data, error } = await supabase
-        .from('library_files')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      setFiles((data || []) as LibFile[]);
+      const PAGE = 1000;
+      const all: LibFile[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase
+          .from('library_files')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE - 1);
+        if (error) throw error;
+        all.push(...((data || []) as LibFile[]));
+        if (!data || data.length < PAGE) break;
+      }
+      setFiles(all);
       setLoadError(false);
     } catch (e) { console.error(e); setLoadError(true); showToast('Could not load your library.', 'error'); }
     finally { setLoading(false); }
@@ -254,19 +268,25 @@ export const MyLibrary: React.FC = () => {
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('scroll', onScroll, true); };
   }, [confirm, qrFull, share, editRow, bulkOpen, uploadOpen, progress, preview, menu, moveOpen]);
 
+  const menuOpenerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (menu) menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    else if (menuOpenerRef.current) { menuOpenerRef.current.focus({ preventScroll: true }); menuOpenerRef.current = null; }
+  }, [menu?.id, menu?.mode]);
+
   // ── Storage summary ─────────────────────────────────────────────────────────
   const usedBytes = useMemo(() => files.reduce((s, f) => s + (Number(f.file_size) || 0), 0), [files]);
   const usedPct   = (usedBytes / QUOTA_BYTES) * 100;
   const largest   = useMemo(() => files.reduce<LibFile | null>((m, f) => (Number(f.file_size) || 0) > (Number(m?.file_size) || 0) ? f : m, null), [files]);
 
   const unitOptions = useMemo(
-    () => Array.from(new Set(files.map(f => f.unit).filter(Boolean) as string[]))
+    () => Array.from(new Set(files.map(f => unitLabel(f.unit)).filter(Boolean)))
       .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
     [files]);
 
   // ── Filtering + sorting ─────────────────────────────────────────────────────
   const starredCount = files.filter(f => f.starred).length;
-  const recentCount  = files.filter(f => f.last_downloaded_at).length;
+  const recentCount  = files.filter(isRecent).length;
   const needsCount   = files.filter(needsDetails).length;
 
   // Everything except the material filter (so the material buttons can show counts)
@@ -274,13 +294,13 @@ export const MyLibrary: React.FC = () => {
     const q = search.trim().toLowerCase();
     return files.filter(f => {
       if (view === 'starred' && !f.starred) return false;
-      if (view === 'recent' && !f.last_downloaded_at) return false;
+      if (view === 'recent' && !isRecent(f)) return false;
       if (view === 'needs' && !needsDetails(f)) return false;
       if (skillFilter && f.skill !== skillFilter) return false;
       if (levelFilter && f.level !== levelFilter) return false;
-      if (unitFilter && f.unit !== unitFilter) return false;
+      if (unitFilter && unitKey(f.unit) !== unitKey(unitFilter)) return false;
       if (q) {
-        const hay = `${f.title || ''} ${(f.tags || []).join(' ')} ${f.file_name || ''} ${f.unit || ''}`.toLowerCase();
+        const hay = `${f.title || ''} ${(f.tags || []).join(' ')} ${f.file_name || ''} ${unitLabel(f.unit)} ${f.skill || ''} ${matOne(f.type)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -294,7 +314,7 @@ export const MyLibrary: React.FC = () => {
       return [...out].sort((a, b) => (b.last_downloaded_at || '').localeCompare(a.last_downloaded_at || ''));
     }
     return [...out].sort((a, b) => {
-      if (sortKey === 'title') return dir * (a.title || '').localeCompare(b.title || '');
+      if (sortKey === 'title') return dir * (a.title || '').localeCompare(b.title || '', undefined, { numeric: true, sensitivity: 'base' });
       if (sortKey === 'size') return dir * ((Number(a.file_size) || 0) - (Number(b.file_size) || 0));
       return dir * (new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
     });
@@ -345,6 +365,7 @@ export const MyLibrary: React.FC = () => {
   // ── Row menu (fixed position so the table's scroll box can't cut it off) ─────
   const openMenu = (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
     if (menu?.id === id) { setMenu(null); return; }
+    menuOpenerRef.current = e.currentTarget;
     const r = e.currentTarget.getBoundingClientRect();
     const spaceBelow = window.innerHeight - r.bottom;
     const top = spaceBelow < 300 ? Math.max(8, r.top - 300) : r.bottom + 6;
@@ -473,7 +494,10 @@ export const MyLibrary: React.FC = () => {
     const tooBig = arr.filter(f => f.size > MAX_MB * 1024 * 1024);
     const ok = arr.filter(f => f.size <= MAX_MB * 1024 * 1024);
     if (tooBig.length) showToast(`${plural(tooBig.length, 'file')} over ${MAX_MB} MB left out.`, 'error');
-    setPending(prev => [...prev, ...ok.map(file => ({ key: crypto.randomUUID(), file, title: stripExt(file.name), dup: isDuplicate(file) }))]);
+    setPending(prev => {
+      const fresh = ok.filter(file => !prev.some(p => p.file.name === file.name && p.file.size === file.size));
+      return [...prev, ...fresh.map(file => ({ key: crypto.randomUUID(), file, title: stripExt(file.name), dup: isDuplicate(file) }))];
+    });
   };
   const openUpload = (initial?: FileList | File[]) => {
     setPending([]); setUSkill(skillFilter || ''); setUType(typeFilter || ''); setULevel(levelFilter || ''); setUUnit(unitFilter || ''); setUTags('');
@@ -493,7 +517,6 @@ export const MyLibrary: React.FC = () => {
     if (!pending.length) return;
     if (pending.some(p => !p.title.trim())) { showToast('Every file needs a title.', 'error'); return; }
     if (overQuota) { showToast(`Not enough space. These files would go over ${QUOTA_LABEL}.`, 'error'); return; }
-    const supabase = await sb();
     let failed = 0;
     const done: string[] = [];
     setProgress({ done: 0, total: pending.length });
@@ -501,9 +524,10 @@ export const MyLibrary: React.FC = () => {
       const p = pending[i];
       const path = `${crypto.randomUUID()}-${safeName(p.file.name)}`;
       try {
-        const { error: upErr } = await supabase.storage.from(BUCKET)
+        const { error: upErr } = await (await sb()).storage.from(BUCKET)
           .upload(path, p.file, { upsert: false, contentType: p.file.type || undefined });
         if (upErr) throw upErr;
+        const supabase = await sb();
         const { error: insErr } = await supabase.from('library_files').insert([{
           title: p.title.trim(),
           skill: uSkill || null,
@@ -600,9 +624,12 @@ export const MyLibrary: React.FC = () => {
 
   // ── Preview ────────────────────────────────────────────────────────────────
   const openPreview = async (row: LibFile) => {
-    setMenu(null); setPreview(row); setPreviewUrl('');
+    setMenu(null); setPreview(row); setPreviewUrl(''); previewIdRef.current = row.id;
     if (!canPreview(row)) return;
-    try { setPreviewUrl(await signedUrl(row, 600, false)); }
+    try {
+      const url = await signedUrl(row, 600, false);
+      if (previewIdRef.current === row.id) setPreviewUrl(url);
+    }
     catch (e) { console.error(e); }
   };
 
@@ -623,11 +650,12 @@ export const MyLibrary: React.FC = () => {
   };
   const doReplace = async (row: LibFile, file: File) => {
     setConfirm(null);
+    showToast(`Replacing "${row.title}"…`);
     const path = `${crypto.randomUUID()}-${safeName(file.name)}`;
     try {
-      const supabase = await sb();
-      const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined });
+      const { error: upErr } = await (await sb()).storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined });
       if (upErr) throw upErr;
+      const supabase = await sb();
       const patch = { storage_path: path, file_name: file.name, file_size: file.size, mime_type: file.type || null, updated_at: new Date().toISOString() };
       const { error } = await supabase.from('library_files').update(patch).eq('id', row.id);
       if (error) { await supabase.storage.from(BUCKET).remove([path]); throw error; }
@@ -648,10 +676,10 @@ export const MyLibrary: React.FC = () => {
     if (preview && ids.includes(preview.id)) setPreview(null);
     try {
       const supabase = await sb();
-      const { error: stErr } = await supabase.storage.from(BUCKET).remove(rows.map(r => r.storage_path));
-      if (stErr) throw stErr;
       const { error } = await supabase.from('library_files').delete().in('id', ids);
       if (error) throw error;
+      const { error: stErr } = await supabase.storage.from(BUCKET).remove(rows.map(r => r.storage_path));
+      if (stErr) console.error('Rows deleted, but some stored files were not removed:', stErr);
       showToast(rows.length === 1 ? 'Deleted' : `${plural(rows.length, 'file')} deleted`);
     } catch (e) { console.error(e); showToast('Failed to delete. Try again.', 'error'); fetchFiles(); }
   };
@@ -786,7 +814,7 @@ export const MyLibrary: React.FC = () => {
               </select>
               <select aria-label="Unit" value={unitFilter} onChange={e => setUnitFilter(e.target.value)} disabled={!unitOptions.length} style={{ ...S.select, flex: '0 0 130px' }}>
                 <option value="">All units</option>
-                {unitOptions.map(u => <option key={u} value={u}>{unitLabel(u)}</option>)}
+                {unitOptions.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
             </div>
 
@@ -811,7 +839,10 @@ export const MyLibrary: React.FC = () => {
 
             {visible.length === 0 ? (
               <div style={{ padding: '48px 16px', textAlign: 'center', color: '#64748B', fontSize: '15px', background: '#F8FAFC', borderRadius: '16px', border: '2px dashed #E2E8F0' }}>
-                {view === 'needs' && chips.length === 1 ? 'Every file has its details. Nice work.' : <>No files match. <button onClick={clearAll} style={{ padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer' }}>Clear all filters</button></>}
+                {view === 'needs' && chips.length === 1 ? 'Every file has its details. Nice work.'
+                  : view === 'starred' && chips.length === 1 ? 'No starred files yet. Press the star next to a file to keep it here.'
+                  : view === 'recent' && chips.length === 1 ? `Files you download or share show here for ${RECENT_DAYS} days.`
+                  : <>No files match. <button onClick={clearAll} style={{ padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer' }}>Clear all filters</button></>}
               </div>
             ) : (
               <div style={{ border: '1px solid #E2E8F0', borderRadius: '16px', overflowX: 'auto' }}>
@@ -924,7 +955,7 @@ export const MyLibrary: React.FC = () => {
       {menu && menuRow && (
         <>
           <div onClick={() => setMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 9980 }} />
-          <div role="menu" aria-label={`Actions for ${menuRow.title}`} style={{ position: 'fixed', top: menu.top, right: menu.right, zIndex: 9981, width: '216px', padding: '6px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 16px 36px -12px rgba(15,23,42,0.28)' }}>
+          <div ref={menuRef} role="menu" aria-label={`Actions for ${menuRow.title}`} style={{ position: 'fixed', top: menu.top, right: menu.right, zIndex: 9981, width: '216px', padding: '6px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 16px 36px -12px rgba(15,23,42,0.28)' }}>
             {menu.mode === 'main' ? (
               <>
                 <button role="menuitem" className="ml-item" onClick={() => openPreview(menuRow)} style={S.menuItem}>Preview</button>
