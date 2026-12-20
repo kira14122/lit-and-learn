@@ -573,7 +573,7 @@ export const MyLibrary: React.FC = () => {
   const openShare = async (row: LibFile) => {
     setMenu(null); setCopied(false); setQrFull(false);
     try {
-      const url = await signedUrl(row, SHARE_DAYS * 24 * 60 * 60, true);
+      const url = await signedUrl(row, SHARE_DAYS * 24 * 60 * 60, false);
       setShare({ row, url, until: new Date(Date.now() + SHARE_DAYS * 24 * 60 * 60 * 1000) });
       markDownloaded([row.id]);
     } catch (e) { console.error(e); showToast('Could not make a link.', 'error'); }
@@ -1192,10 +1192,10 @@ export const MyLibrary: React.FC = () => {
               <button onClick={() => setShare(null)} aria-label="Close" style={{ ...S.iconBtn, flexShrink: 0, border: '1px solid #E2E8F0' }}><IconClose /></button>
             </div>
             <div style={{ padding: '16px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '16px' }}>
-              <QRCodeSVG value={share.url} size={280} level="L" marginSize={2} title={`QR code to download ${share.row.title}`} />
+              <QRCodeSVG value={share.url} size={280} level="L" marginSize={2} title={`QR code to open ${share.row.title}`} />
             </div>
             <p style={{ margin: 0, fontSize: '15px', color: '#475569', lineHeight: 1.5 }}>
-              Students scan this with their phone camera to download the file. It works until <strong>{fmtDate(share.until)}</strong>. Anyone with the code or link can download it, so share it only with your class.
+              Students scan this with their phone camera, then tap the link, and the file opens. It works until <strong>{fmtDate(share.until)}</strong>. Anyone with the code or link can open it, so share it only with your class.
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px' }}>
               <button onClick={openQrFull} style={S.primary}>Show full screen</button>
@@ -1210,8 +1210,8 @@ export const MyLibrary: React.FC = () => {
         <div ref={qrFullRef} role="dialog" aria-modal="true" aria-label="QR code, full screen" onClick={closeQrFull}
           style={{ position: 'fixed', inset: 0, zIndex: 9996, background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3vh', padding: '4vh', boxSizing: 'border-box', cursor: 'pointer' }}>
           <div style={{ fontSize: 'clamp(22px, 4vh, 44px)', fontWeight: 600, color: '#0F172A', textAlign: 'center', maxWidth: '90vw' }}>{share.row.title}</div>
-          <QRCodeSVG value={share.url} size={512} level="L" marginSize={2} style={{ width: 'min(70vh, 85vw)', height: 'min(70vh, 85vw)' }} title={`QR code to download ${share.row.title}`} />
-          <div style={{ fontSize: 'clamp(16px, 2.4vh, 26px)', color: '#475569', textAlign: 'center' }}>Scan with your phone camera to download</div>
+          <QRCodeSVG value={share.url} size={512} level="L" marginSize={2} style={{ width: 'min(70vh, 85vw)', height: 'min(70vh, 85vw)' }} title={`QR code to open ${share.row.title}`} />
+          <div style={{ fontSize: 'clamp(16px, 2.4vh, 26px)', color: '#475569', textAlign: 'center' }}>Open your phone camera, point it here, and tap the link</div>
           <button onClick={closeQrFull} style={{ ...S.secondary, position: 'absolute', top: '20px', right: '20px' }}>Close</button>
         </div>
       )}
