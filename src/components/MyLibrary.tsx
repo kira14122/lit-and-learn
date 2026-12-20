@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { getSupabaseClient } from '../supabaseClient';
 
 // ── Taxonomy ────────────────────────────────────────────────────────────────
@@ -7,14 +8,11 @@ const SKILLS = ['Reading', 'Writing', 'Listening', 'Speaking', 'Grammar', 'Vocab
 const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 
 // Stored value (column "type") → labels shown in the app
-const MATERIALS: { key: string; one: string; many: string; hint: string }[] = [
-  { key: 'Worksheet',   one: 'Worksheet',     many: 'Worksheets',   hint: 'Students write on it' },
-  { key: 'Handout',     one: 'Handout',       many: 'Handouts',     hint: 'A text or reference sheet to read' },
-  { key: 'Slides',      one: 'Slides',        many: 'Slides',       hint: 'To show in class' },
-  { key: 'Lesson plan', one: 'Lesson plan',   many: 'Lesson plans', hint: 'Your plan for teaching the lesson' },
-  { key: 'Test',        one: 'Test or quiz',  many: 'Tests',        hint: 'Tests and quizzes to check learning' },
-  { key: 'Answer key',  one: 'Answer key',    many: 'Answer keys',  hint: 'Answers for a worksheet or test' },
-  { key: 'Game',        one: 'Game or cards', many: 'Games',        hint: 'Games, cut-up cards and role-plays' },
+const MATERIALS: { key: string; one: string; many: string }[] = [
+  { key: 'Lesson',       one: 'Lesson',       many: 'Lessons' },
+  { key: 'Worksheet',    one: 'Worksheet',    many: 'Worksheets' },
+  { key: 'Presentation', one: 'Presentation', many: 'Presentations' },
+  { key: 'Quiz',         one: 'Quiz',         many: 'Quizzes' },
 ];
 const matOne = (k?: string | null) => MATERIALS.find(m => m.key === k)?.one || '';
 
@@ -103,9 +101,10 @@ const IconChevL    = () => <Svg size={16} color="#475569"><path d="m15 6-6 6 6 6
 const IconChevUp   = () => <Svg size={14} width={2.6} color="#CBD5E1"><path d="m6 15 6-6 6 6" /></Svg>;
 const IconCheck    = () => <Svg color="#6EE7B7" width={2.6}><path d="M20 6 9 17l-5-5" /></Svg>;
 const IconAlert    = () => <Svg color="#FCA5A5" width={2.6}><circle cx="12" cy="12" r="9" /><path d="M12 8v5" /><path d="M12 16.5v.01" /></Svg>;
+const IconQr       = () => <Svg size={19} width={2.2} color="#475569"><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><path d="M14 14h2v2h-2z" /><path d="M20 14v.01" /><path d="M14 20h.01" /><path d="M17 17h3v3h-3" /></Svg>;
 const IconMore     = () => (<svg width="19" height="19" viewBox="0 0 24 24" fill="#475569" aria-hidden="true"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>);
-const IconStar     = ({ on }: { on: boolean }) => (
-  <svg width="19" height="19" viewBox="0 0 24 24" fill={on ? '#F59E0B' : 'none'} stroke={on ? '#F59E0B' : '#94A3B8'} strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>
+const IconStar     = ({ on, small }: { on: boolean; small?: boolean }) => (
+  <svg width={small ? 15 : 19} height={small ? 15 : 19} viewBox="0 0 24 24" fill={on ? '#F59E0B' : 'none'} stroke={on ? '#F59E0B' : '#94A3B8'} strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>
 );
 
 // ── Shared styles ───────────────────────────────────────────────────────────
@@ -200,6 +199,8 @@ export const MyLibrary: React.FC = () => {
   const [previewUrl, setPreviewUrl] = useState('');
   const [share, setShare]           = useState<{ row: LibFile; url: string; until: Date } | null>(null);
   const [copied, setCopied]         = useState(false);
+  const [qrFull, setQrFull]         = useState(false);
+  const qrFullRef = useRef<HTMLDivElement>(null);
   const [confirm, setConfirm]       = useState<Confirm | null>(null);
   const [toast, setToast]           = useState<Toast | null>(null);
 
@@ -236,6 +237,7 @@ export const MyLibrary: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (confirm) setConfirm(null);
+      else if (qrFull) closeQrFull();
       else if (share) setShare(null);
       else if (editRow) setEditRow(null);
       else if (bulkOpen) setBulkOpen(false);
@@ -248,7 +250,7 @@ export const MyLibrary: React.FC = () => {
     window.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onScroll, true);
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('scroll', onScroll, true); };
-  }, [confirm, share, editRow, bulkOpen, uploadOpen, progress, preview, menu, moveOpen]);
+  }, [confirm, qrFull, share, editRow, bulkOpen, uploadOpen, progress, preview, menu, moveOpen]);
 
   // ── Storage summary ─────────────────────────────────────────────────────────
   const usedBytes = useMemo(() => files.reduce((s, f) => s + (Number(f.file_size) || 0), 0), [files]);
@@ -387,7 +389,6 @@ export const MyLibrary: React.FC = () => {
       if (error) throw error;
     } catch (e) { console.error(e); showToast('Could not save the star.', 'error'); fetchFiles(); }
   };
-  const allSelStarred = selCount > 0 && visibleSelected.every(f => f.starred);
 
   // ── Edit (single) ───────────────────────────────────────────────────────────
   const openEdit = (row: LibFile) => {
@@ -559,12 +560,26 @@ export const MyLibrary: React.FC = () => {
     if (failed) showToast(`${plural(failed, 'file')} could not be downloaded.`, 'error');
   };
   const openShare = async (row: LibFile) => {
-    setMenu(null); setCopied(false);
+    setMenu(null); setCopied(false); setQrFull(false);
     try {
       const url = await signedUrl(row, SHARE_DAYS * 24 * 60 * 60, true);
       setShare({ row, url, until: new Date(Date.now() + SHARE_DAYS * 24 * 60 * 60 * 1000) });
     } catch (e) { console.error(e); showToast('Could not make a link.', 'error'); }
   };
+  const openQrFull = () => {
+    setQrFull(true);
+    // Real full screen where the browser allows it; the white overlay works either way
+    setTimeout(() => { qrFullRef.current?.requestFullscreen?.().catch(() => {}); }, 0);
+  };
+  const closeQrFull = () => {
+    setQrFull(false);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  };
+  useEffect(() => {
+    const onFs = () => { if (!document.fullscreenElement) setQrFull(false); };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
   const copyShare = async () => {
     if (!share) return;
     try { await navigator.clipboard.writeText(share.url); setCopied(true); }
@@ -650,11 +665,11 @@ export const MyLibrary: React.FC = () => {
 
   const views: [View, string, number][] = [['all', 'All files', files.length], ['starred', 'Starred', starredCount], ['recent', 'Recently used', recentCount], ['needs', 'Needs details', needsCount]];
 
-  const materialPills = [{ key: '', many: 'All materials', hint: 'Every kind of material' }, ...MATERIALS].map(m => {
+  const materialPills = [{ key: '', many: 'All materials' }, ...MATERIALS].map(m => {
     const on = typeFilter === m.key;
     const count = m.key ? base.filter(f => f.type === m.key).length : base.length;
     return (
-      <button key={m.key || 'all'} className="ml-pill" onClick={() => setTypeFilter(on ? '' : m.key)} aria-pressed={on} title={m.hint}
+      <button key={m.key || 'all'} className="ml-pill" onClick={() => setTypeFilter(on ? '' : m.key)} aria-pressed={on}
         style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '36px', padding: '0 10px 0 12px', border: `1px solid ${on ? '#4F46E5' : '#E2E8F0'}`, borderRadius: '9999px', background: on ? '#4F46E5' : '#fff', color: on ? '#fff' : count ? '#334155' : '#94A3B8', fontFamily: 'inherit', fontSize: '14px', fontWeight: on ? 600 : 500, cursor: 'pointer' }}>
         {m.many}
         <span style={{ minWidth: '20px', height: '20px', padding: '0 6px', boxSizing: 'border-box', borderRadius: '9999px', background: on ? 'rgba(255,255,255,0.22)' : '#F1F5F9', color: on ? '#fff' : '#64748B', fontSize: '12px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{count}</span>
@@ -782,19 +797,19 @@ export const MyLibrary: React.FC = () => {
               </div>
             ) : (
               <div style={{ border: '1px solid #E2E8F0', borderRadius: '16px', overflowX: 'auto' }}>
-                <table style={{ width: '100%', minWidth: '820px', borderCollapse: 'separate', borderSpacing: 0, fontSize: '15px' }}>
+                <table style={{ width: '100%', minWidth: '760px', tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0, fontSize: '15px' }}>
                   <thead>
                     <tr>
                       <th scope="col" style={{ ...S.th, width: '44px', padding: '0 0 0 16px' }}>
                         <input type="checkbox" aria-label="Select all files shown" checked={allVisibleSelected} onChange={toggleSelectAll} style={{ width: '18px', height: '18px', margin: 0, accentColor: '#4F46E5', cursor: 'pointer' }} />
                       </th>
                       <th scope="col" aria-sort={ariaSort('title')} style={S.th}><button onClick={() => sortBy('title')} style={S.thBtn}>Name{arrow('title')}</button></th>
-                      <th scope="col" style={{ ...S.th, width: '13%' }}>Skill</th>
-                      <th scope="col" style={{ ...S.th, width: '7%' }}>Level</th>
-                      <th scope="col" style={{ ...S.th, width: '9%' }}>Unit</th>
-                      <th scope="col" aria-sort={ariaSort('size')} style={{ ...S.th, width: '9%' }}><button onClick={() => sortBy('size')} style={S.thBtn}>Size{arrow('size')}</button></th>
-                      <th scope="col" aria-sort={ariaSort('added')} style={{ ...S.th, width: '11%' }}><button onClick={() => sortBy('added')} style={S.thBtn}>Added{arrow('added')}</button></th>
-                      <th scope="col" style={{ ...S.th, width: '136px', textAlign: 'right' }}><span style={S.srOnly}>Actions</span></th>
+                      <th scope="col" style={{ ...S.th, width: '128px' }}>Skill</th>
+                      <th scope="col" style={{ ...S.th, width: '64px' }}>Level</th>
+                      <th scope="col" style={{ ...S.th, width: '84px' }}>Unit</th>
+                      <th scope="col" aria-sort={ariaSort('size')} style={{ ...S.th, width: '84px' }}><button onClick={() => sortBy('size')} style={S.thBtn}>Size{arrow('size')}</button></th>
+                      <th scope="col" aria-sort={ariaSort('added')} style={{ ...S.th, width: '112px' }}><button onClick={() => sortBy('added')} style={S.thBtn}>Added{arrow('added')}</button></th>
+                      <th scope="col" style={{ ...S.th, width: '136px', textAlign: 'right', position: 'sticky', right: 0 }}><span style={S.srOnly}>Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -810,13 +825,16 @@ export const MyLibrary: React.FC = () => {
                           <td style={td}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
                               <span style={{ width: '40px', height: '40px', flexShrink: 0, borderRadius: '10px', background: '#F1F5F9', color: '#475569', fontSize: '11px', fontWeight: 700, letterSpacing: '0.3px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{extOf(f.file_name)}</span>
-                              <div style={{ minWidth: 0 }}>
-                                <button className="ml-title" onClick={() => openPreview(f)} style={{ display: 'block', maxWidth: '100%', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#0F172A', cursor: 'pointer', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.title}</button>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                  <button className="ml-title" onClick={() => openPreview(f)} title={f.title} style={{ display: 'block', minWidth: 0, maxWidth: '100%', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#0F172A', cursor: 'pointer', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.title}</button>
+                                  {f.starred && <span title="Starred" style={{ display: 'flex', flexShrink: 0 }}><IconStar on small /></span>}
+                                </div>
                                 <div style={{ marginTop: '2px', fontSize: '13px', color: '#64748B' }}>{f.type ? matOne(f.type) : missing('No material yet')}</div>
                               </div>
                             </div>
                           </td>
-                          <td style={td}>
+                          <td style={{ ...td, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {f.skill
                               ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#334155' }}><span style={{ width: '8px', height: '8px', borderRadius: '50%', background: SKILL_DOT[f.skill] || '#94A3B8' }} />{f.skill}</span>
                               : missing('Missing')}
@@ -825,10 +843,10 @@ export const MyLibrary: React.FC = () => {
                           <td style={{ ...td, color: '#334155', whiteSpace: 'nowrap' }}>{unitLabel(f.unit)}</td>
                           <td style={{ ...td, color: '#64748B', whiteSpace: 'nowrap' }}>{fmtSize(f.file_size)}</td>
                           <td style={{ ...td, color: '#64748B', whiteSpace: 'nowrap' }}>{fmtDate(f.created_at)}</td>
-                          <td style={{ ...td, padding: '0 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <button className="ml-icon" onClick={() => setStar([f.id], !f.starred)} aria-label={`${f.starred ? 'Remove the star from' : 'Star'} ${f.title}`} aria-pressed={!!f.starred} style={S.iconBtn}><IconStar on={!!f.starred} /></button>
-                            <button className="ml-icon" onClick={() => handleDownload(f)} aria-label={`Download ${f.title}`} title="Download" style={S.iconBtn}><IconDownload c="#475569" /></button>
-                            <button className="ml-icon" onClick={e => openMenu(e, f.id)} aria-label={`More actions for ${f.title}`} aria-haspopup="menu" aria-expanded={menu?.id === f.id} style={{ ...S.iconBtn, background: menu?.id === f.id ? '#EEF2FF' : 'none' }}><IconMore /></button>
+                          <td style={{ ...td, padding: '0 8px', textAlign: 'right', whiteSpace: 'nowrap', position: 'sticky', right: 0 }}>
+                            <button className="ml-icon" onClick={() => handleDownload(f)} aria-label={`Download ${f.title}`} title="Download" style={S.iconBtn}><IconDownload c="#4F46E5" /></button>
+                            <button className="ml-icon" onClick={() => openShare(f)} aria-label={`Share ${f.title} with a QR code`} title="Share with a QR code" style={S.iconBtn}><IconQr /></button>
+                            <button className="ml-icon" onClick={e => openMenu(e, f.id)} aria-label={`More actions for ${f.title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.id === f.id} style={{ ...S.iconBtn, background: menu?.id === f.id ? '#EEF2FF' : 'none' }}><IconMore /></button>
                           </td>
                         </tr>
                       );
@@ -863,7 +881,6 @@ export const MyLibrary: React.FC = () => {
                   )}
                 </div>
                 <button className="ml-bar" onClick={openBulk} style={S.barBtn}>Edit details</button>
-                <button className="ml-bar" onClick={() => setStar(selectedIds, !allSelStarred)} style={S.barBtn}>{allSelStarred ? 'Remove star' : 'Star'}</button>
                 <button className="ml-bar" onClick={askBulkDelete} style={{ ...S.barBtn, color: '#FCA5A5' }}>Delete</button>
                 <button onClick={clearSelection} style={{ ...S.barBtn, border: 'none', marginLeft: 'auto', color: '#CBD5E1' }}>Clear selection</button>
               </div>
@@ -895,7 +912,7 @@ export const MyLibrary: React.FC = () => {
                 <button role="menuitem" className="ml-item" onClick={() => openPreview(menuRow)} style={S.menuItem}>Preview</button>
                 <button role="menuitem" className="ml-item" onClick={() => openEdit(menuRow)} style={S.menuItem}>Edit details</button>
                 <button role="menuitem" className="ml-item" onClick={() => setMenu({ ...menu, mode: 'move' })} style={S.menuItem}>Move to skill <IconChevR /></button>
-                <button role="menuitem" className="ml-item" onClick={() => openShare(menuRow)} style={S.menuItem}>Share link</button>
+                <button role="menuitem" className="ml-item" onClick={() => { setMenu(null); setStar([menuRow.id], !menuRow.starred); }} style={S.menuItem}>{menuRow.starred ? 'Remove star' : 'Star'}</button>
                 <button role="menuitem" className="ml-item" onClick={() => startReplace(menuRow)} style={S.menuItem}>Replace file</button>
                 <div style={{ height: '1px', background: '#EEF2F7', margin: '4px 6px' }} />
                 <button role="menuitem" className="ml-item" onClick={() => askDelete(menuRow)} style={{ ...S.menuItem, color: '#B91C1C' }}>Delete</button>
@@ -960,7 +977,8 @@ export const MyLibrary: React.FC = () => {
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
               <button onClick={() => handleDownload(preview)} style={S.primary}><IconDownload c="#fff" /> Download</button>
-              <button onClick={() => openShare(preview)} style={S.secondary}>Share link</button>
+              <button onClick={() => openShare(preview)} style={S.secondary}><IconQr /> Share</button>
+              <button onClick={() => { setStar([preview.id], !preview.starred); setPreview({ ...preview, starred: !preview.starred }); }} aria-pressed={!!preview.starred} style={S.secondary}><IconStar on={!!preview.starred} small /> {preview.starred ? 'Starred' : 'Star'}</button>
               <button onClick={() => openEdit(preview)} style={S.secondary}>Edit details</button>
               <button onClick={() => startReplace(preview)} style={S.secondary}>Replace file</button>
             </div>
@@ -1030,7 +1048,7 @@ export const MyLibrary: React.FC = () => {
                 <label style={S.label}>Material
                   <select value={uType} onChange={e => setUType(e.target.value)} style={S.field}>
                     <option value="">Choose later</option>
-                    {MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}: {m.hint.toLowerCase()}</option>)}
+                    {MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}</option>)}
                   </select>
                 </label>
                 <label style={S.label}>Level
@@ -1095,7 +1113,6 @@ export const MyLibrary: React.FC = () => {
                 <input value={fUnit} onChange={e => setFUnit(e.target.value)} placeholder="e.g. Unit 6" style={S.field} />
               </label>
             </div>
-            {fType && <div style={{ marginTop: '-8px', fontSize: '13px', color: '#64748B' }}>{matOne(fType)}: {MATERIALS.find(m => m.key === fType)?.hint.toLowerCase()}</div>}
             <label style={S.label}>Tags <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
               <input value={fTags} onChange={e => setFTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
             </label>
@@ -1146,25 +1163,39 @@ export const MyLibrary: React.FC = () => {
         </div>
       )}
 
-      {/* Share link */}
-      {share && (
+      {/* Share: QR code + link */}
+      {share && !qrFull && (
         <div style={S.overlay}>
-          <div role="dialog" aria-modal="true" aria-label="Share link" style={{ ...S.dialog, maxWidth: '520px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h2 style={S.h2}>Share with a student</h2>
-              <button onClick={() => setShare(null)} aria-label="Close" style={{ ...S.iconBtn, border: '1px solid #E2E8F0' }}><IconClose /></button>
+          <div role="dialog" aria-modal="true" aria-label="Share with students" style={{ ...S.dialog, maxWidth: '480px', alignItems: 'center', textAlign: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%', textAlign: 'left', gap: '12px' }}>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={S.h2}>Share with students</h2>
+                <div style={{ marginTop: '4px', fontSize: '15px', color: '#64748B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{share.row.title}</div>
+              </div>
+              <button onClick={() => setShare(null)} aria-label="Close" style={{ ...S.iconBtn, flexShrink: 0, border: '1px solid #E2E8F0' }}><IconClose /></button>
+            </div>
+            <div style={{ padding: '16px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '16px' }}>
+              <QRCodeSVG value={share.url} size={280} level="L" marginSize={2} title={`QR code to download ${share.row.title}`} />
             </div>
             <p style={{ margin: 0, fontSize: '15px', color: '#475569', lineHeight: 1.5 }}>
-              Anyone with this link can download "{share.row.title}" until <strong>{fmtDate(share.until)}</strong>. It can't be switched off early, unless you replace or delete the file. Share it only with your student.
+              Students scan this with their phone camera to download the file. It works until <strong>{fmtDate(share.until)}</strong>. Anyone with the code or link can download it, so share it only with your class.
             </p>
-            <label style={S.label}>Link
-              <input readOnly value={share.url} onFocus={e => e.currentTarget.select()} style={{ ...S.field, fontSize: '13px', color: '#475569', background: '#F8FAFC' }} />
-            </label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setShare(null)} style={S.secondary}>Done</button>
-              <button onClick={copyShare} style={S.primary}>{copied ? 'Copied' : 'Copy link'}</button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px' }}>
+              <button onClick={openQrFull} style={S.primary}>Show full screen</button>
+              <button onClick={copyShare} style={S.secondary}>{copied ? 'Link copied' : 'Copy link'}</button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Full-screen QR for the projector */}
+      {share && qrFull && (
+        <div ref={qrFullRef} role="dialog" aria-modal="true" aria-label="QR code, full screen" onClick={closeQrFull}
+          style={{ position: 'fixed', inset: 0, zIndex: 9996, background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3vh', padding: '4vh', boxSizing: 'border-box', cursor: 'pointer' }}>
+          <div style={{ fontSize: 'clamp(22px, 4vh, 44px)', fontWeight: 600, color: '#0F172A', textAlign: 'center', maxWidth: '90vw' }}>{share.row.title}</div>
+          <QRCodeSVG value={share.url} size={512} level="L" marginSize={2} style={{ width: 'min(70vh, 85vw)', height: 'min(70vh, 85vw)' }} title={`QR code to download ${share.row.title}`} />
+          <div style={{ fontSize: 'clamp(16px, 2.4vh, 26px)', color: '#475569', textAlign: 'center' }}>Scan with your phone camera to download</div>
+          <button onClick={closeQrFull} style={{ ...S.secondary, position: 'absolute', top: '20px', right: '20px' }}>Close</button>
         </div>
       )}
 
