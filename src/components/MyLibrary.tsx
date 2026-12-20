@@ -2,36 +2,59 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import { getSupabaseClient } from '../supabaseClient';
 
-// ── Icons (match the dashboard's stroke style) ──────────────────────────────
-const IconSearch   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>);
-const IconUpload   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>);
-const IconDownload = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>);
-const IconDownloadSm = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>);
-const IconFile     = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>);
-const IconLock     = () => (<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>);
-const IconTrash    = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>);
-const IconTrashSm  = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>);
-const IconEdit     = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>);
-const IconClose    = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>);
-const IconCloud    = () => (<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 16l-4-4-4 4"></path><path d="M12 12v9"></path><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"></path></svg>);
-const IconCheckSm  = () => (<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>);
-const IconDatabase = () => (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>);
-
 // ── Taxonomy ────────────────────────────────────────────────────────────────
-const SKILLS = ['Reading', 'Grammar', 'Vocabulary', 'Listening', 'Writing'];
+const SKILLS = ['Reading', 'Writing', 'Listening', 'Speaking', 'Grammar', 'Vocabulary'];
 const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-const TYPES  = ['Activity', 'Worksheet', 'Lesson', 'Lesson plan'];
+
+// Stored value (column "type") → labels shown in the app
+const MATERIALS: { key: string; one: string; many: string; hint: string }[] = [
+  { key: 'Worksheet',   one: 'Worksheet',     many: 'Worksheets',   hint: 'Students write on it' },
+  { key: 'Handout',     one: 'Handout',       many: 'Handouts',     hint: 'A text or reference sheet to read' },
+  { key: 'Slides',      one: 'Slides',        many: 'Slides',       hint: 'To show in class' },
+  { key: 'Lesson plan', one: 'Lesson plan',   many: 'Lesson plans', hint: 'Your plan for teaching the lesson' },
+  { key: 'Test',        one: 'Test or quiz',  many: 'Tests',        hint: 'Tests and quizzes to check learning' },
+  { key: 'Answer key',  one: 'Answer key',    many: 'Answer keys',  hint: 'Answers for a worksheet or test' },
+  { key: 'Game',        one: 'Game or cards', many: 'Games',        hint: 'Games, cut-up cards and role-plays' },
+];
+const matOne = (k?: string | null) => MATERIALS.find(m => m.key === k)?.one || '';
+
+const SKILL_DOT: Record<string, string> = {
+  Reading: '#10B981', Writing: '#0EA5E9', Listening: '#EAB308',
+  Speaking: '#EC4899', Grammar: '#6366F1', Vocabulary: '#F97316',
+};
 
 const QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GB free-tier ceiling — change to 500*1024*1024 if your project is on the 500 MB tier
+const QUOTA_LABEL = '1 GB';
+const MAX_MB = 50;
+const SHARE_DAYS = 7;
+const BUCKET = 'library';
 
-const SKILL_TAG: Record<string, { bg: string; fg: string }> = {
-  Reading:    { bg: '#E1F5EE', fg: '#0F6E56' },
-  Grammar:    { bg: '#EEEDFE', fg: '#3C3489' },
-  Writing:    { bg: '#E6F1FB', fg: '#0C447C' },
-  Vocabulary: { bg: '#FAECE7', fg: '#993C1D' },
-  Listening:  { bg: '#FAEEDA', fg: '#854F0B' },
-};
-const tagColor = (s: string) => SKILL_TAG[s] || { bg: '#F1F5F9', fg: '#475569' };
+// ── Types ───────────────────────────────────────────────────────────────────
+interface LibFile {
+  id: string;
+  title: string;
+  skill: string | null;
+  level: string | null;
+  unit: string | null;
+  type: string | null;
+  tags: string[] | null;
+  storage_path: string;
+  file_name: string | null;
+  file_size: number | null;
+  mime_type: string | null;
+  owner_id: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  starred?: boolean | null;
+  last_downloaded_at?: string | null;
+}
+type View = 'all' | 'starred' | 'recent' | 'needs';
+type SortKey = 'added' | 'title' | 'size';
+interface Pending { key: string; file: File; title: string; dup: boolean }
+interface ToastAction { label: string; run: () => void; primary?: boolean }
+interface Toast { text: string; type: 'success' | 'error'; actions?: ToastAction[] }
+interface Confirm { title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => void }
+interface Menu { id: string; top: number; right: number; mode: 'main' | 'move' }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 const fmtSize = (b: any): string => {
@@ -42,52 +65,109 @@ const fmtSize = (b: any): string => {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 };
 const fmtDate = (d: any): string => {
+  if (!d) return '';
   try { return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
   catch { return ''; }
 };
 const parseTags = (s: string): string[] => s.split(',').map(t => t.trim()).filter(Boolean);
 const stripExt  = (name: string): string => name.replace(/\.[^.]+$/, '');
 const safeName  = (name: string): string => name.replace(/[^\w.\-]+/g, '_');
+const extOf     = (name?: string | null): string => {
+  const m = (name || '').match(/\.([a-z0-9]{1,5})$/i);
+  return m ? m[1].toUpperCase() : 'FILE';
+};
 const unitLabel = (u: any): string => {
   const v = (u || '').toString().trim();
   if (!v) return '';
   return /^unit/i.test(v) ? v : `Unit ${v}`;
 };
+const needsDetails = (f: LibFile) => !f.skill || !f.level || !f.type;
+const canPreview = (f: LibFile) => {
+  const e = extOf(f.file_name);
+  return e === 'PDF' || ['PNG', 'JPG', 'JPEG', 'GIF', 'WEBP'].includes(e);
+};
+const isImage = (f: LibFile) => ['PNG', 'JPG', 'JPEG', 'GIF', 'WEBP'].includes(extOf(f.file_name));
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const MAX_MB = 50;
-
-type EditorState =
-  | { mode: 'upload'; file: File }
-  | { mode: 'edit'; row: any }
-  | null;
-
-// Small selection checkbox
-const CheckBox: React.FC<{ checked: boolean; onClick: () => void }> = ({ checked, onClick }) => (
-  <span
-    onClick={(e) => { e.stopPropagation(); onClick(); }}
-    style={{ width: '20px', height: '20px', borderRadius: '6px', border: checked ? 'none' : '2px solid #CBD5E1', background: checked ? '#4F46E5' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
-  >
-    {checked && <IconCheckSm />}
-  </span>
+// ── Icons ───────────────────────────────────────────────────────────────────
+const Svg: React.FC<{ size?: number; color?: string; width?: number; children: React.ReactNode }> = ({ size = 18, color = 'currentColor', width = 2.4, children }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const IconUpload   = (p: { c?: string }) => <Svg color={p.c}><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M4 20h16" /></Svg>;
+const IconDownload = (p: { c?: string }) => <Svg size={19} width={2.2} color={p.c}><path d="M12 4v11" /><path d="m7 10 5 5 5-5" /><path d="M4 20h16" /></Svg>;
+const IconSearch   = () => <Svg color="#94A3B8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></Svg>;
+const IconClose    = (p: { s?: number; c?: string }) => <Svg size={p.s || 18} color={p.c || '#475569'}><path d="M18 6 6 18M6 6l12 12" /></Svg>;
+const IconLock     = () => <Svg size={13} width={2.6} color="#475569"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Svg>;
+const IconChevR    = () => <Svg size={16} color="#64748B"><path d="m9 6 6 6-6 6" /></Svg>;
+const IconChevL    = () => <Svg size={16} color="#475569"><path d="m15 6-6 6 6 6" /></Svg>;
+const IconChevUp   = () => <Svg size={14} width={2.6} color="#CBD5E1"><path d="m6 15 6-6 6 6" /></Svg>;
+const IconCheck    = () => <Svg color="#6EE7B7" width={2.6}><path d="M20 6 9 17l-5-5" /></Svg>;
+const IconAlert    = () => <Svg color="#FCA5A5" width={2.6}><circle cx="12" cy="12" r="9" /><path d="M12 8v5" /><path d="M12 16.5v.01" /></Svg>;
+const IconMore     = () => (<svg width="19" height="19" viewBox="0 0 24 24" fill="#475569" aria-hidden="true"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>);
+const IconStar     = ({ on }: { on: boolean }) => (
+  <svg width="19" height="19" viewBox="0 0 24 24" fill={on ? '#F59E0B' : 'none'} stroke={on ? '#F59E0B' : '#94A3B8'} strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>
 );
 
+// ── Shared styles ───────────────────────────────────────────────────────────
+const S = {
+  primary: { display: 'inline-flex', alignItems: 'center', gap: '8px', height: '44px', padding: '0 20px', border: 'none', borderRadius: '12px', background: '#4F46E5', color: '#fff', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, cursor: 'pointer' } as React.CSSProperties,
+  secondary: { display: 'inline-flex', alignItems: 'center', gap: '8px', height: '44px', padding: '0 16px', border: '1px solid #E2E8F0', borderRadius: '12px', background: '#fff', color: '#334155', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, cursor: 'pointer' } as React.CSSProperties,
+  danger: { height: '44px', padding: '0 20px', border: 'none', borderRadius: '12px', background: '#DC2626', color: '#fff', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, cursor: 'pointer' } as React.CSSProperties,
+  select: { height: '44px', padding: '0 12px', border: '1px solid #E2E8F0', borderRadius: '12px', fontFamily: 'inherit', fontSize: '15px', color: '#334155', background: '#fff', cursor: 'pointer' } as React.CSSProperties,
+  label: { display: 'block', fontSize: '13px', fontWeight: 600, color: '#475569' } as React.CSSProperties,
+  field: { display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '5px', height: '42px', padding: '0 10px', border: '1px solid #CBD5E1', borderRadius: '10px', fontFamily: 'inherit', fontSize: '15px', color: '#0F172A', background: '#fff' } as React.CSSProperties,
+  th: { padding: '0 12px', height: '46px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' } as React.CSSProperties,
+  thBtn: { padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '13px', fontWeight: 600, color: '#475569', cursor: 'pointer' } as React.CSSProperties,
+  iconBtn: { width: '40px', height: '40px', border: 'none', borderRadius: '10px', background: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', verticalAlign: 'middle' } as React.CSSProperties,
+  menuItem: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', height: '40px', padding: '0 12px', border: 'none', borderRadius: '9px', background: 'none', fontFamily: 'inherit', fontSize: '15px', color: '#0F172A', textAlign: 'left', cursor: 'pointer' } as React.CSSProperties,
+  barBtn: { height: '40px', padding: '0 14px', border: '1px solid #334155', borderRadius: '10px', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 500, color: '#fff', cursor: 'pointer' } as React.CSSProperties,
+  srOnly: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as React.CSSProperties,
+  overlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.4)', zIndex: 9990, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '64px 16px', overflowY: 'auto' } as React.CSSProperties,
+  dialog: { background: '#fff', borderRadius: '24px', padding: '28px', width: '100%', boxSizing: 'border-box', boxShadow: '0 30px 60px -20px rgba(15,23,42,0.45)', display: 'flex', flexDirection: 'column', gap: '18px' } as React.CSSProperties,
+  h2: { margin: 0, fontSize: '22px', fontWeight: 600, color: '#0F172A' } as React.CSSProperties,
+};
+
+// Hover and keyboard-focus styles (inline styles can't do these)
+const CSS = `
+.ml-root button:focus-visible, .ml-root input:focus-visible, .ml-root select:focus-visible { outline: 3px solid #A5B4FC; outline-offset: 2px; }
+.ml-row:hover td { background: #F8FAFC; }
+.ml-row.ml-sel td, .ml-row.ml-sel:hover td { background: #EEF2FF; }
+.ml-icon:hover { background: #F1F5F9 !important; }
+.ml-item:hover:not(:disabled) { background: #F1F5F9 !important; }
+.ml-nav:hover { background: #F8FAFC; }
+.ml-title:hover { color: #4F46E5 !important; text-decoration: underline; }
+.ml-bar:hover { background: #1E293B !important; }
+.ml-pill:hover { border-color: #A5B4FC !important; }
+`;
+
+// ── Component ───────────────────────────────────────────────────────────────
 export const MyLibrary: React.FC = () => {
   const { getToken, userId } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
+  const replaceTargetRef = useRef<LibFile | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
 
-  const [files, setFiles]       = useState<any[]>([]);
+  const [files, setFiles]       = useState<LibFile[]>([]);
   const [isLoading, setLoading] = useState(true);
 
   // Filters
+  const [view, setView]               = useState<View>('all');
   const [search, setSearch]           = useState('');
   const [skillFilter, setSkillFilter] = useState('');
   const [levelFilter, setLevelFilter] = useState('');
   const [unitFilter, setUnitFilter]   = useState('');
   const [typeFilter, setTypeFilter]   = useState('');
-  const [sortBy, setSortBy]           = useState<'new' | 'old' | 'az' | 'large'>('new');
+  const [sortKey, setSortKey]         = useState<SortKey>('added');
+  const [sortDir, setSortDir]         = useState<'asc' | 'desc'>('desc');
 
-  // Editor (upload / edit) form
-  const [editor, setEditor]   = useState<EditorState>(null);
+  // Selection, menus
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [menu, setMenu]         = useState<Menu | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
+
+  // Single edit
+  const [editRow, setEditRow] = useState<LibFile | null>(null);
   const [fTitle, setFTitle]   = useState('');
   const [fSkill, setFSkill]   = useState('');
   const [fLevel, setFLevel]   = useState('');
@@ -96,15 +176,37 @@ export const MyLibrary: React.FC = () => {
   const [fTags, setFTags]     = useState('');
   const [isSaving, setSaving] = useState(false);
 
-  // Selection + delete + toast
-  const [selected, setSelected]             = useState<Set<string>>(new Set());
-  const [deleteTarget, setDeleteTarget]     = useState<any | null>(null);
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
-  const [hoverId, setHoverId]               = useState<string | null>(null);
-  const [toastMessage, setToastMessage]     = useState<{ text: string; type: 'success' | 'error' } | null>(null);
-  const showToast = (text: string, type: 'success' | 'error') => {
-    setToastMessage({ text, type });
-    setTimeout(() => setToastMessage(null), 4000);
+  // Upload
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [pending, setPending]       = useState<Pending[]>([]);
+  const [uSkill, setUSkill] = useState('');
+  const [uType, setUType]   = useState('');
+  const [uLevel, setULevel] = useState('');
+  const [uUnit, setUUnit]   = useState('');
+  const [uTags, setUTags]   = useState('');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  // Bulk edit
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bSkill, setBSkill] = useState('');
+  const [bType, setBType]   = useState('');
+  const [bLevel, setBLevel] = useState('');
+  const [bUnit, setBUnit]   = useState('');
+  const [bTags, setBTags]   = useState('');
+
+  // Preview, share, confirm, toast
+  const [preview, setPreview]       = useState<LibFile | null>(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [share, setShare]           = useState<{ row: LibFile; url: string; until: Date } | null>(null);
+  const [copied, setCopied]         = useState(false);
+  const [confirm, setConfirm]       = useState<Confirm | null>(null);
+  const [toast, setToast]           = useState<Toast | null>(null);
+
+  const showToast = (text: string, type: 'success' | 'error' = 'success', actions?: ToastAction[]) => {
+    window.clearTimeout(toastTimer.current);
+    setToast({ text, type, actions });
+    toastTimer.current = window.setTimeout(() => setToast(null), actions ? 8000 : 4000);
   };
 
   const sb = async () => getSupabaseClient((await getToken({ template: 'supabase' })) || '');
@@ -119,427 +221,962 @@ export const MyLibrary: React.FC = () => {
         .select('*')
         .order('created_at', { ascending: false });
       if (error) throw error;
-      setFiles(data || []);
+      setFiles((data || []) as LibFile[]);
     } catch (e) { console.error(e); showToast('Could not load your library.', 'error'); }
     finally { setLoading(false); }
   };
   useEffect(() => { fetchFiles(); }, []);
 
+  // Patch rows locally (keeps the screen in step without a reload)
+  const patchLocal = (ids: string[], patch: (f: LibFile) => Partial<LibFile>) =>
+    setFiles(prev => prev.map(f => ids.includes(f.id) ? { ...f, ...patch(f) } : f));
+
+  // Escape closes the top-most layer; scrolling closes the row menu
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (confirm) setConfirm(null);
+      else if (share) setShare(null);
+      else if (editRow) setEditRow(null);
+      else if (bulkOpen) setBulkOpen(false);
+      else if (uploadOpen && !progress) setUploadOpen(false);
+      else if (preview) setPreview(null);
+      else if (menu) setMenu(null);
+      else if (moveOpen) setMoveOpen(false);
+    };
+    const onScroll = () => setMenu(null);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('scroll', onScroll, true); };
+  }, [confirm, share, editRow, bulkOpen, uploadOpen, progress, preview, menu, moveOpen]);
+
   // ── Storage summary ─────────────────────────────────────────────────────────
   const usedBytes = useMemo(() => files.reduce((s, f) => s + (Number(f.file_size) || 0), 0), [files]);
   const usedPct   = (usedBytes / QUOTA_BYTES) * 100;
-  const largest   = useMemo(() => files.reduce((m: any, f) => (Number(f.file_size) || 0) > (Number(m?.file_size) || 0) ? f : m, null), [files]);
+  const largest   = useMemo(() => files.reduce<LibFile | null>((m, f) => (Number(f.file_size) || 0) > (Number(m?.file_size) || 0) ? f : m, null), [files]);
 
-  // Distinct units present, for the filter dropdown
-  const unitOptions = useMemo(() => Array.from(new Set(files.map(f => f.unit).filter(Boolean))).sort(), [files]);
+  const unitOptions = useMemo(
+    () => Array.from(new Set(files.map(f => f.unit).filter(Boolean) as string[]))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    [files]);
 
   // ── Filtering + sorting ─────────────────────────────────────────────────────
-  const visible = useMemo(() => {
+  const starredCount = files.filter(f => f.starred).length;
+  const recentCount  = files.filter(f => f.last_downloaded_at).length;
+  const needsCount   = files.filter(needsDetails).length;
+
+  // Everything except the material filter (so the material buttons can show counts)
+  const base = useMemo(() => {
     const q = search.trim().toLowerCase();
-    let out = files.filter(f => {
+    return files.filter(f => {
+      if (view === 'starred' && !f.starred) return false;
+      if (view === 'recent' && !f.last_downloaded_at) return false;
+      if (view === 'needs' && !needsDetails(f)) return false;
+      if (skillFilter && f.skill !== skillFilter) return false;
+      if (levelFilter && f.level !== levelFilter) return false;
+      if (unitFilter && f.unit !== unitFilter) return false;
       if (q) {
         const hay = `${f.title || ''} ${(f.tags || []).join(' ')} ${f.file_name || ''} ${f.unit || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      if (skillFilter && f.skill !== skillFilter) return false;
-      if (levelFilter && f.level !== levelFilter) return false;
-      if (unitFilter && f.unit !== unitFilter) return false;
-      if (typeFilter && f.type !== typeFilter) return false;
       return true;
     });
-    if (sortBy === 'az') out = [...out].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
-    else if (sortBy === 'old') out = [...out].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-    else if (sortBy === 'large') out = [...out].sort((a, b) => (Number(b.file_size) || 0) - (Number(a.file_size) || 0));
-    else out = [...out].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    return out;
-  }, [files, search, skillFilter, levelFilter, unitFilter, typeFilter, sortBy]);
+  }, [files, view, search, skillFilter, levelFilter, unitFilter]);
 
-  const hasFilters = !!(search || skillFilter || levelFilter || unitFilter || typeFilter);
+  const visible = useMemo(() => {
+    const out = base.filter(f => !typeFilter || f.type === typeFilter);
+    const dir = sortDir === 'asc' ? 1 : -1;
+    if (view === 'recent') {
+      return [...out].sort((a, b) => (b.last_downloaded_at || '').localeCompare(a.last_downloaded_at || ''));
+    }
+    return [...out].sort((a, b) => {
+      if (sortKey === 'title') return dir * (a.title || '').localeCompare(b.title || '');
+      if (sortKey === 'size') return dir * ((Number(a.file_size) || 0) - (Number(b.file_size) || 0));
+      return dir * (new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    });
+  }, [base, typeFilter, sortKey, sortDir, view]);
+
+  const sortBy = (k: SortKey) => {
+    if (view === 'recent') setView('all');
+    if (sortKey === k) setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+    else { setSortKey(k); setSortDir(k === 'title' ? 'asc' : 'desc'); }
+  };
+  const sortOn = (k: SortKey) => view !== 'recent' && sortKey === k;
+  const arrow  = (k: SortKey) => sortOn(k) ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '';
+  const ariaSort = (k: SortKey): 'ascending' | 'descending' | 'none' => sortOn(k) ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+
+  const chips: { label: string; clear: () => void }[] = [];
+  if (view === 'starred') chips.push({ label: 'Starred', clear: () => setView('all') });
+  if (view === 'recent')  chips.push({ label: 'Recently used', clear: () => setView('all') });
+  if (view === 'needs')   chips.push({ label: 'Needs details', clear: () => setView('all') });
+  if (skillFilter) chips.push({ label: skillFilter, clear: () => setSkillFilter('') });
+  if (typeFilter)  chips.push({ label: MATERIALS.find(m => m.key === typeFilter)?.many || typeFilter, clear: () => setTypeFilter('') });
+  if (levelFilter) chips.push({ label: levelFilter, clear: () => setLevelFilter('') });
+  if (unitFilter)  chips.push({ label: unitLabel(unitFilter), clear: () => setUnitFilter('') });
+  if (search.trim()) chips.push({ label: `"${search.trim()}"`, clear: () => setSearch('') });
+  const clearAll = () => { setView('all'); setSkillFilter(''); setTypeFilter(''); setLevelFilter(''); setUnitFilter(''); setSearch(''); };
 
   // ── Selection (scoped to what's visible) ─────────────────────────────────────
   const visibleSelected = visible.filter(f => selected.has(f.id));
   const selCount = visibleSelected.length;
   const allVisibleSelected = visible.length > 0 && visible.every(f => selected.has(f.id));
-  const toggleSelect = (id: string) => setSelected(prev => {
-    const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n;
-  });
+  const toggleSelect = (id: string) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const toggleSelectAll = () => setSelected(prev => {
     const n = new Set(prev);
-    if (allVisibleSelected) visible.forEach(f => n.delete(f.id));
-    else visible.forEach(f => n.add(f.id));
+    if (allVisibleSelected) visible.forEach(f => n.delete(f.id)); else visible.forEach(f => n.add(f.id));
     return n;
   });
-  const clearSelection = () => setSelected(new Set());
+  const clearSelection = () => { setSelected(new Set()); setMoveOpen(false); };
+  const pickView  = (v: View) => { setView(v); setSkillFilter(''); clearSelection(); setMenu(null); };
+  const pickSkill = (k: string) => { setSkillFilter(skillFilter === k ? '' : k); setView('all'); clearSelection(); setMenu(null); };
 
-  // ── Open editor ─────────────────────────────────────────────────────────────
-  const openUpload = (file: File) => {
-    setFTitle(stripExt(file.name)); setFSkill(''); setFLevel(''); setFUnit(''); setFType('Activity'); setFTags('');
-    setEditor({ mode: 'upload', file });
+  // ── Row menu (fixed position so the table's scroll box can't cut it off) ─────
+  const openMenu = (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
+    if (menu?.id === id) { setMenu(null); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - r.bottom;
+    const top = spaceBelow < 300 ? Math.max(8, r.top - 300) : r.bottom + 6;
+    setMenu({ id, top, right: Math.max(8, window.innerWidth - r.right), mode: 'main' });
+    setMoveOpen(false);
   };
-  const openEdit = (row: any) => {
+  const menuRow = menu ? files.find(f => f.id === menu.id) || null : null;
+
+  // ── Move to skill ───────────────────────────────────────────────────────────
+  const moveFiles = async (ids: string[], skill: string) => {
+    if (!ids.length) return;
+    const prev = new Map(files.filter(f => ids.includes(f.id)).map(f => [f.id, f.skill]));
+    patchLocal(ids, () => ({ skill }));
+    setMenu(null); setMoveOpen(false); setSelected(new Set());
+    try {
+      const supabase = await sb();
+      const { error } = await supabase.from('library_files')
+        .update({ skill, updated_at: new Date().toISOString() }).in('id', ids);
+      if (error) throw error;
+      showToast(`Moved ${plural(ids.length, 'file')} to ${skill}`, 'success', [
+        { label: `Open ${skill}`, run: () => { setToast(null); setView('all'); setTypeFilter(''); setSkillFilter(skill); } },
+        { label: 'Undo', primary: true, run: () => { setToast(null); undoMove(prev); } },
+      ]);
+    } catch (e) { console.error(e); showToast('Could not move the files. Try again.', 'error'); fetchFiles(); }
+  };
+  const undoMove = async (prev: Map<string, string | null>) => {
+    setFiles(fs => fs.map(f => prev.has(f.id) ? { ...f, skill: prev.get(f.id) ?? null } : f));
+    try {
+      const supabase = await sb();
+      const groups = new Map<string, string[]>();
+      prev.forEach((skill, id) => { const k = skill ?? ''; groups.set(k, [...(groups.get(k) || []), id]); });
+      for (const [skill, ids] of groups) {
+        const { error } = await supabase.from('library_files')
+          .update({ skill: skill || null, updated_at: new Date().toISOString() }).in('id', ids);
+        if (error) throw error;
+      }
+      showToast('Move undone');
+    } catch (e) { console.error(e); showToast('Could not undo. Try again.', 'error'); fetchFiles(); }
+  };
+  const moveOptions = (ids: string[]) => {
+    const cur = files.filter(f => ids.includes(f.id)).map(f => f.skill);
+    const same = cur.length > 0 && cur.every(s => s === cur[0]) ? cur[0] : null;
+    return SKILLS.map(k => ({ skill: k, current: k === same }));
+  };
+
+  // ── Star ────────────────────────────────────────────────────────────────────
+  const setStar = async (ids: string[], value: boolean) => {
+    patchLocal(ids, () => ({ starred: value }));
+    try {
+      const supabase = await sb();
+      const { error } = await supabase.from('library_files').update({ starred: value }).in('id', ids);
+      if (error) throw error;
+    } catch (e) { console.error(e); showToast('Could not save the star.', 'error'); fetchFiles(); }
+  };
+  const allSelStarred = selCount > 0 && visibleSelected.every(f => f.starred);
+
+  // ── Edit (single) ───────────────────────────────────────────────────────────
+  const openEdit = (row: LibFile) => {
     setFTitle(row.title || ''); setFSkill(row.skill || ''); setFLevel(row.level || '');
     setFUnit(row.unit || ''); setFType(row.type || ''); setFTags((row.tags || []).join(', '));
-    setEditor({ mode: 'edit', row });
+    setEditRow(row); setMenu(null);
   };
-
-  const onPickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    if (!file) return;
-    if (file.size > MAX_MB * 1024 * 1024) { showToast(`File too large. Limit ${MAX_MB}MB.`, 'error'); return; }
-    openUpload(file);
-  };
-
-  // ── Save (upload or edit) ────────────────────────────────────────────────────
-  const handleSave = async () => {
-    if (!editor) return;
+  const saveEdit = async () => {
+    if (!editRow) return;
     if (!fTitle.trim()) { showToast('Give it a title first.', 'error'); return; }
     setSaving(true);
     try {
+      const patch = {
+        title: fTitle.trim(), skill: fSkill || null, level: fLevel || null, unit: fUnit.trim() || null,
+        type: fType || null, tags: parseTags(fTags), updated_at: new Date().toISOString(),
+      };
       const supabase = await sb();
-      if (editor.mode === 'upload') {
-        const file = editor.file;
-        const path = `${crypto.randomUUID()}-${safeName(file.name)}`;
-        const { error: upErr } = await supabase.storage
-          .from('library')
-          .upload(path, file, { upsert: false, contentType: file.type || undefined });
-        if (upErr) throw upErr;
-        const { error: insErr } = await supabase.from('library_files').insert([{
-          title: fTitle.trim(),
-          skill: fSkill || null,
-          level: fLevel || null,
-          unit: fUnit.trim() || null,
-          type: fType || null,
-          tags: parseTags(fTags),
-          storage_path: path,
-          file_name: file.name,
-          file_size: file.size,
-          mime_type: file.type || null,
-          owner_id: userId || null,
-        }]);
-        if (insErr) { await supabase.storage.from('library').remove([path]); throw insErr; }
-        showToast('Added to library', 'success');
-      } else {
-        const { error } = await supabase.from('library_files').update({
-          title: fTitle.trim(),
-          skill: fSkill || null,
-          level: fLevel || null,
-          unit: fUnit.trim() || null,
-          type: fType || null,
-          tags: parseTags(fTags),
-          updated_at: new Date().toISOString(),
-        }).eq('id', editor.row.id);
-        if (error) throw error;
-        showToast('Saved', 'success');
-      }
-      setEditor(null);
-      fetchFiles();
+      const { error } = await supabase.from('library_files').update(patch).eq('id', editRow.id);
+      if (error) throw error;
+      patchLocal([editRow.id], () => patch);
+      if (preview?.id === editRow.id) setPreview({ ...preview, ...patch });
+      setEditRow(null);
+      showToast('Saved');
     } catch (e) { console.error(e); showToast('Something went wrong. Try again.', 'error'); }
     finally { setSaving(false); }
   };
 
-  // ── Signed link + downloads ──────────────────────────────────────────────────
-  const signedUrl = async (supabase: any, row: any): Promise<string> => {
-    const { data, error } = await supabase.storage
-      .from('library')
-      .createSignedUrl(row.storage_path, 60, { download: row.file_name || true });
-    if (error || !data) throw error;
+  // ── Bulk edit ───────────────────────────────────────────────────────────────
+  const openBulk = () => { setBSkill(''); setBType(''); setBLevel(''); setBUnit(''); setBTags(''); setBulkOpen(true); setMoveOpen(false); };
+  const saveBulk = async () => {
+    const rows = visibleSelected;
+    const common: Record<string, any> = {};
+    if (bSkill) common.skill = bSkill;
+    if (bType) common.type = bType;
+    if (bLevel) common.level = bLevel;
+    if (bUnit.trim()) common.unit = bUnit.trim();
+    const addTags = parseTags(bTags);
+    if (!Object.keys(common).length && !addTags.length) { setBulkOpen(false); return; }
+    setSaving(true);
+    try {
+      const supabase = await sb();
+      const now = new Date().toISOString();
+      if (addTags.length) {
+        // Tags are added to each file's own tags, so each file is saved on its own
+        const results = await Promise.all(rows.map(r => {
+          const tags = Array.from(new Set([...(r.tags || []), ...addTags]));
+          return supabase.from('library_files').update({ ...common, tags, updated_at: now }).eq('id', r.id);
+        }));
+        const failed = results.find(r => r.error);
+        if (failed) throw failed.error;
+        setFiles(prev => prev.map(f => rows.some(r => r.id === f.id)
+          ? { ...f, ...common, tags: Array.from(new Set([...(f.tags || []), ...addTags])) } : f));
+      } else {
+        const ids = rows.map(r => r.id);
+        const { error } = await supabase.from('library_files').update({ ...common, updated_at: now }).in('id', ids);
+        if (error) throw error;
+        patchLocal(ids, () => common);
+      }
+      setBulkOpen(false); setSelected(new Set());
+      showToast(`Saved ${plural(rows.length, 'file')}`);
+    } catch (e) { console.error(e); showToast('Some changes were not saved. Try again.', 'error'); fetchFiles(); }
+    finally { setSaving(false); }
+  };
+
+  // ── Upload (several files) ──────────────────────────────────────────────────
+  const isDuplicate = (file: File) => {
+    const n = file.name.toLowerCase(); const t = stripExt(file.name).toLowerCase();
+    return files.some(f => (f.file_name || '').toLowerCase() === n || (f.title || '').toLowerCase() === t);
+  };
+  const addPending = (list: FileList | File[]) => {
+    const arr = Array.from(list);
+    const tooBig = arr.filter(f => f.size > MAX_MB * 1024 * 1024);
+    const ok = arr.filter(f => f.size <= MAX_MB * 1024 * 1024);
+    if (tooBig.length) showToast(`${plural(tooBig.length, 'file')} over ${MAX_MB} MB left out.`, 'error');
+    setPending(prev => [...prev, ...ok.map(file => ({ key: crypto.randomUUID(), file, title: stripExt(file.name), dup: isDuplicate(file) }))]);
+  };
+  const openUpload = (initial?: FileList | File[]) => {
+    setPending([]); setUSkill(skillFilter || ''); setUType(typeFilter || ''); setULevel(levelFilter || ''); setUUnit(unitFilter || ''); setUTags('');
+    setUploadOpen(true);
+    if (initial && initial.length) addPending(initial);
+  };
+  const onPickFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const list = e.target.files ? Array.from(e.target.files) : [];
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (!list.length) return;
+    if (uploadOpen) addPending(list); else openUpload(list);
+  };
+  const pendingBytes = pending.reduce((s, p) => s + p.file.size, 0);
+  const overQuota = usedBytes + pendingBytes > QUOTA_BYTES;
+
+  const handleUpload = async () => {
+    if (!pending.length) return;
+    if (pending.some(p => !p.title.trim())) { showToast('Every file needs a title.', 'error'); return; }
+    if (overQuota) { showToast(`Not enough space. These files would go over ${QUOTA_LABEL}.`, 'error'); return; }
+    const supabase = await sb();
+    let failed = 0;
+    const done: string[] = [];
+    setProgress({ done: 0, total: pending.length });
+    for (let i = 0; i < pending.length; i++) {
+      const p = pending[i];
+      const path = `${crypto.randomUUID()}-${safeName(p.file.name)}`;
+      try {
+        const { error: upErr } = await supabase.storage.from(BUCKET)
+          .upload(path, p.file, { upsert: false, contentType: p.file.type || undefined });
+        if (upErr) throw upErr;
+        const { error: insErr } = await supabase.from('library_files').insert([{
+          title: p.title.trim(),
+          skill: uSkill || null,
+          level: uLevel || null,
+          unit: uUnit.trim() || null,
+          type: uType || null,
+          tags: parseTags(uTags),
+          storage_path: path,
+          file_name: p.file.name,
+          file_size: p.file.size,
+          mime_type: p.file.type || null,
+          owner_id: userId || null,
+        }]);
+        if (insErr) { await supabase.storage.from(BUCKET).remove([path]); throw insErr; }
+        done.push(p.key);
+      } catch (e) { console.error(e); failed++; }
+      setProgress({ done: i + 1, total: pending.length });
+    }
+    setProgress(null);
+    await fetchFiles();
+    if (failed) {
+      setPending(prev => prev.filter(p => !done.includes(p.key)));
+      showToast(`${plural(done.length, 'file')} added. ${failed} could not be uploaded; they are still in the list.`, 'error');
+    } else {
+      setUploadOpen(false); setPending([]);
+      showToast(`Added ${plural(done.length, 'file')} to your library`);
+    }
+  };
+
+  // ── Signed links, downloads, share ─────────────────────────────────────────
+  const signedUrl = async (row: LibFile, seconds = 60, asDownload = true): Promise<string> => {
+    const supabase = await sb();
+    const { data, error } = await supabase.storage.from(BUCKET)
+      .createSignedUrl(row.storage_path, seconds, asDownload ? { download: row.file_name || true } : undefined);
+    if (error || !data) throw error || new Error('No link');
     return data.signedUrl;
   };
-  const handleDownload = async (row: any) => {
-    try { const supabase = await sb(); window.open(await signedUrl(supabase, row), '_blank'); }
-    catch (e) { console.error(e); showToast('Could not open the file.', 'error'); }
+  const markDownloaded = async (ids: string[]) => {
+    const now = new Date().toISOString();
+    patchLocal(ids, () => ({ last_downloaded_at: now }));
+    try { const supabase = await sb(); await supabase.from('library_files').update({ last_downloaded_at: now }).in('id', ids); }
+    catch (e) { console.error(e); }
+  };
+  const clickLink = (url: string, name: string) => {
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  const handleDownload = async (row: LibFile) => {
+    setMenu(null);
+    try { clickLink(await signedUrl(row), row.file_name || 'download'); markDownloaded([row.id]); }
+    catch (e) { console.error(e); showToast('Could not download the file.', 'error'); }
   };
   const handleBulkDownload = async () => {
     if (!visibleSelected.length) return;
+    let failed = 0;
+    const ok: string[] = [];
+    for (const row of visibleSelected) {
+      try { clickLink(await signedUrl(row), row.file_name || 'download'); ok.push(row.id); }
+      catch (e) { console.error(e); failed++; }
+      await new Promise(r => setTimeout(r, 400));
+    }
+    if (ok.length) markDownloaded(ok);
+    if (failed) showToast(`${plural(failed, 'file')} could not be downloaded.`, 'error');
+  };
+  const openShare = async (row: LibFile) => {
+    setMenu(null); setCopied(false);
     try {
-      const supabase = await sb();
-      for (const row of visibleSelected) {
-        const url = await signedUrl(supabase, row);
-        const a = document.createElement('a');
-        a.href = url; a.download = row.file_name || 'download';
-        document.body.appendChild(a); a.click(); a.remove();
-        await new Promise(r => setTimeout(r, 400));
-      }
-    } catch (e) { console.error(e); showToast('Some files could not be downloaded.', 'error'); }
+      const url = await signedUrl(row, SHARE_DAYS * 24 * 60 * 60, true);
+      setShare({ row, url, until: new Date(Date.now() + SHARE_DAYS * 24 * 60 * 60 * 1000) });
+    } catch (e) { console.error(e); showToast('Could not make a link.', 'error'); }
+  };
+  const copyShare = async () => {
+    if (!share) return;
+    try { await navigator.clipboard.writeText(share.url); setCopied(true); }
+    catch { showToast('Could not copy. Select the link and copy it yourself.', 'error'); }
   };
 
-  // ── Delete (single + bulk) ───────────────────────────────────────────────────
-  const executeDelete = async () => {
-    const row = deleteTarget;
-    setDeleteTarget(null);
-    if (!row) return;
-    setFiles(prev => prev.filter(f => f.id !== row.id));
+  // ── Preview ────────────────────────────────────────────────────────────────
+  const openPreview = async (row: LibFile) => {
+    setMenu(null); setPreview(row); setPreviewUrl('');
+    if (!canPreview(row)) return;
+    try { setPreviewUrl(await signedUrl(row, 600, false)); }
+    catch (e) { console.error(e); }
+  };
+
+  // ── Replace file ───────────────────────────────────────────────────────────
+  const startReplace = (row: LibFile) => { setMenu(null); replaceTargetRef.current = row; replaceInputRef.current?.click(); };
+  const onPickReplace = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (replaceInputRef.current) replaceInputRef.current.value = '';
+    const row = replaceTargetRef.current;
+    if (!file || !row) return;
+    if (file.size > MAX_MB * 1024 * 1024) { showToast(`File too large. Limit ${MAX_MB} MB.`, 'error'); return; }
+    setConfirm({
+      title: 'Replace this file?',
+      body: `"${row.title}" will use ${file.name} (${fmtSize(file.size)}) from now on. The old file is deleted. Title, skill, level, unit, material and tags stay the same.`,
+      confirmLabel: 'Replace file',
+      onConfirm: () => doReplace(row, file),
+    });
+  };
+  const doReplace = async (row: LibFile, file: File) => {
+    setConfirm(null);
+    const path = `${crypto.randomUUID()}-${safeName(file.name)}`;
     try {
       const supabase = await sb();
-      await supabase.storage.from('library').remove([row.storage_path]);
-      await supabase.from('library_files').delete().eq('id', row.id);
-      showToast('Deleted', 'success');
-    } catch (e) { console.error(e); showToast('Failed to delete.', 'error'); fetchFiles(); }
+      const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined });
+      if (upErr) throw upErr;
+      const patch = { storage_path: path, file_name: file.name, file_size: file.size, mime_type: file.type || null, updated_at: new Date().toISOString() };
+      const { error } = await supabase.from('library_files').update(patch).eq('id', row.id);
+      if (error) { await supabase.storage.from(BUCKET).remove([path]); throw error; }
+      await supabase.storage.from(BUCKET).remove([row.storage_path]);
+      patchLocal([row.id], () => patch);
+      if (preview?.id === row.id) openPreview({ ...row, ...patch });
+      showToast('File replaced');
+    } catch (e) { console.error(e); showToast('Could not replace the file.', 'error'); }
   };
-  const executeBulkDelete = async () => {
-    const rows = visibleSelected;
-    setBulkDeleteOpen(false);
+
+  // ── Delete (single + bulk) ─────────────────────────────────────────────────
+  const deleteRows = async (rows: LibFile[]) => {
+    setConfirm(null);
     if (!rows.length) return;
     const ids = rows.map(r => r.id);
-    const paths = rows.map(r => r.storage_path);
     setFiles(prev => prev.filter(f => !ids.includes(f.id)));
-    clearSelection();
+    setSelected(prev => { const n = new Set(prev); ids.forEach(id => n.delete(id)); return n; });
+    if (preview && ids.includes(preview.id)) setPreview(null);
     try {
       const supabase = await sb();
-      await supabase.storage.from('library').remove(paths);
-      await supabase.from('library_files').delete().in('id', ids);
-      showToast(`${rows.length} file${rows.length !== 1 ? 's' : ''} deleted`, 'success');
-    } catch (e) { console.error(e); showToast('Failed to delete some files.', 'error'); fetchFiles(); }
+      const { error: stErr } = await supabase.storage.from(BUCKET).remove(rows.map(r => r.storage_path));
+      if (stErr) throw stErr;
+      const { error } = await supabase.from('library_files').delete().in('id', ids);
+      if (error) throw error;
+      showToast(rows.length === 1 ? 'Deleted' : `${plural(rows.length, 'file')} deleted`);
+    } catch (e) { console.error(e); showToast('Failed to delete. Try again.', 'error'); fetchFiles(); }
+  };
+  const askDelete = (row: LibFile) => {
+    setMenu(null);
+    setConfirm({ title: 'Delete this file?', body: `"${row.title}" will be permanently removed from your library. This cannot be undone.`, confirmLabel: 'Yes, delete', danger: true, onConfirm: () => deleteRows([row]) });
+  };
+  const askBulkDelete = () => {
+    const rows = visibleSelected;
+    setConfirm({ title: `Delete ${plural(rows.length, 'file')}?`, body: `The selected ${rows.length === 1 ? 'file' : 'files'} will be permanently removed from your library. This cannot be undone.`, confirmLabel: 'Yes, delete', danger: true, onConfirm: () => deleteRows(rows) });
   };
 
-  const selectStyle: React.CSSProperties = {
-    background: '#fff', border: '2px solid #E2E8F0', color: '#475569', padding: '10px 14px',
-    borderRadius: '12px', fontWeight: 600, fontSize: '0.95rem', cursor: 'pointer', outline: 'none',
-  };
-  const linkBtn = (color: string): React.CSSProperties => ({
-    background: 'transparent', border: 'none', color, fontWeight: 700, fontSize: '0.9rem',
-    cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: 0,
+  // ── Render pieces ──────────────────────────────────────────────────────────
+  const navBtn = (on: boolean): React.CSSProperties => ({
+    display: 'flex', alignItems: 'center', gap: '10px', width: '100%', height: '42px', padding: '0 12px', border: 'none', borderRadius: '10px',
+    background: on ? '#EEF2FF' : 'transparent', color: on ? '#4338CA' : '#334155', fontFamily: 'inherit', fontSize: '15px', fontWeight: on ? 600 : 500, cursor: 'pointer', textAlign: 'left',
+  });
+  const badge = (on: boolean, warn = false): React.CSSProperties => ({
+    minWidth: '24px', height: '22px', padding: '0 7px', boxSizing: 'border-box', borderRadius: '9999px',
+    background: warn ? '#FEF3C7' : on ? '#E0E7FF' : '#F1F5F9', color: warn ? '#92400E' : on ? '#4338CA' : '#64748B',
+    fontSize: '12px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
   });
 
-  // ── Render ──────────────────────────────────────────────────────────────────
-  return (
-    <div style={{ backgroundColor: '#fff', borderRadius: '32px', padding: '32px', border: '1px solid #E2E8F0', boxShadow: '0 10px 30px rgba(0,0,0,0.02)' }}>
+  const views: [View, string, number][] = [['all', 'All files', files.length], ['starred', 'Starred', starredCount], ['recent', 'Recently used', recentCount], ['needs', 'Needs details', needsCount]];
 
-      {/* Toast */}
-      {toastMessage && (
-        <div style={{ position: 'fixed', top: '24px', left: '50%', transform: 'translateX(-50%)', backgroundColor: toastMessage.type === 'success' ? '#10B981' : '#EF4444', color: '#fff', padding: '16px 32px', borderRadius: '9999px', fontWeight: 700, fontSize: '1.1rem', boxShadow: '0 10px 25px rgba(0,0,0,0.2)', zIndex: 9998 }}>
-          {toastMessage.text}
-        </div>
-      )}
+  const materialPills = [{ key: '', many: 'All materials', hint: 'Every kind of material' }, ...MATERIALS].map(m => {
+    const on = typeFilter === m.key;
+    const count = m.key ? base.filter(f => f.type === m.key).length : base.length;
+    return (
+      <button key={m.key || 'all'} className="ml-pill" onClick={() => setTypeFilter(on ? '' : m.key)} aria-pressed={on} title={m.hint}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '36px', padding: '0 10px 0 12px', border: `1px solid ${on ? '#4F46E5' : '#E2E8F0'}`, borderRadius: '9999px', background: on ? '#4F46E5' : '#fff', color: on ? '#fff' : count ? '#334155' : '#94A3B8', fontFamily: 'inherit', fontSize: '14px', fontWeight: on ? 600 : 500, cursor: 'pointer' }}>
+        {m.many}
+        <span style={{ minWidth: '20px', height: '20px', padding: '0 6px', boxSizing: 'border-box', borderRadius: '9999px', background: on ? 'rgba(255,255,255,0.22)' : '#F1F5F9', color: on ? '#fff' : '#64748B', fontSize: '12px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{count}</span>
+      </button>
+    );
+  });
+
+  const missing = (text: string) => <span style={{ color: '#B45309', fontWeight: 600 }}>{text}</span>;
+
+  const selectedIds = visibleSelected.map(f => f.id);
+
+  return (
+    <div className="ml-root" style={{ backgroundColor: '#fff', borderRadius: '32px', padding: '28px', border: '1px solid #E2E8F0', boxShadow: '0 10px 30px rgba(0,0,0,0.02)', color: '#0F172A' }}>
+      <style>{CSS}</style>
+      <input ref={fileInputRef} type="file" multiple onChange={onPickFiles} style={{ display: 'none' }} />
+      <input ref={replaceInputRef} type="file" onChange={onPickReplace} style={{ display: 'none' }} />
 
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', paddingBottom: '20px', borderBottom: '2px solid #F1F5F9', flexWrap: 'wrap', gap: '12px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '16px', paddingBottom: '22px', borderBottom: '1px solid #EEF2F7' }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <h2 style={{ margin: '0 0 4px', fontSize: '2rem', color: '#0F172A', fontWeight: 600, letterSpacing: '-0.5px' }}>My Library</h2>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#EEF2FF', color: '#4F46E5', fontSize: '0.8rem', fontWeight: 700, padding: '4px 12px', borderRadius: '9999px' }}><IconLock /> Private</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h2 style={{ margin: 0, fontSize: '28px', fontWeight: 600, letterSpacing: '-0.5px' }}>My Library</h2>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#F1F5F9', color: '#475569', borderRadius: '9999px', padding: '3px 10px 3px 8px', fontSize: '13px', fontWeight: 600 }}><IconLock /> Private</span>
           </div>
-          <p style={{ color: '#64748B', fontSize: '1.05rem', margin: 0 }}>
-            Only visible to you · {files.length} file{files.length !== 1 ? 's' : ''}
-          </p>
+          <p style={{ margin: '4px 0 0', fontSize: '15px', color: '#64748B' }}>{plural(files.length, 'file')} · Only visible to you</p>
         </div>
-        <button onClick={() => fileInputRef.current?.click()} style={{ background: '#4F46E5', border: 'none', color: '#fff', padding: '12px 22px', borderRadius: '12px', fontWeight: 600, fontSize: '0.98rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 10px rgba(79,70,229,0.2)' }}>
-          <IconUpload /> Upload
-        </button>
-        <input ref={fileInputRef} type="file" onChange={onPickFile} style={{ display: 'none' }} />
+        <button onClick={() => openUpload()} style={S.primary}><IconUpload c="#fff" /> Upload files</button>
       </div>
 
-      {/* Storage meter */}
-      {files.length > 0 && (
-        <div style={{ background: '#F8FAFC', borderRadius: '16px', padding: '16px 20px', marginBottom: '20px', border: '1px solid #E2E8F0' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '10px' }}>
-            <span style={{ fontSize: '0.9rem', color: '#64748B', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}><IconDatabase /> Storage used</span>
-            <span style={{ fontSize: '0.9rem', color: '#0F172A', fontWeight: 700 }}>{fmtSize(usedBytes)} <span style={{ color: '#94A3B8', fontWeight: 500 }}>of 1 GB · {usedPct < 1 ? '<1' : Math.round(usedPct)}%</span></span>
-          </div>
-          <div style={{ height: '8px', borderRadius: '9999px', background: '#E2E8F0', overflow: 'hidden' }}>
-            <div style={{ height: '100%', width: `${Math.min(100, Math.max(usedPct, 1.5))}%`, background: usedPct > 85 ? '#EF4444' : '#4F46E5', borderRadius: '9999px', transition: 'width 0.3s' }} />
-          </div>
-          {largest && (
-            <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginTop: '10px' }}>
-              Largest: <span style={{ color: '#64748B' }}>{largest.title}</span> · {fmtSize(largest.file_size)}
+      {isLoading ? (
+        <div style={{ textAlign: 'center', padding: '60px', color: '#64748B' }}>Loading...</div>
+      ) : files.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '60px 20px', marginTop: '24px', background: '#F8FAFC', borderRadius: '20px', border: '2px dashed #E2E8F0' }}>
+          <h3 style={{ margin: '0 0 6px', fontSize: '20px', fontWeight: 600 }}>Your library is empty</h3>
+          <p style={{ color: '#64748B', margin: '0 0 20px' }}>Upload your first lesson or activity to get started.</p>
+          <button onClick={() => openUpload()} style={S.primary}><IconUpload c="#fff" /> Upload files</button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '28px', marginTop: '24px', alignItems: 'flex-start' }}>
+
+          {/* Sidebar */}
+          <nav aria-label="Library" style={{ flex: '1 1 220px', maxWidth: '240px', display: 'flex', flexDirection: 'column', gap: '22px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              {views.map(([v, label, count]) => {
+                const on = view === v && !skillFilter;
+                return (
+                  <button key={v} className={on ? '' : 'ml-nav'} onClick={() => pickView(v)} aria-current={on ? 'page' : undefined} style={{ ...navBtn(on), justifyContent: 'space-between' }}>
+                    <span>{label}</span><span style={badge(on, v === 'needs' && count > 0)}>{count}</span>
+                  </button>
+                );
+              })}
             </div>
-          )}
+            <div>
+              <div style={{ padding: '0 12px 6px', fontSize: '12px', fontWeight: 700, letterSpacing: '0.8px', textTransform: 'uppercase', color: '#64748B' }}>Skills</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                {SKILLS.map(k => {
+                  const on = skillFilter === k;
+                  return (
+                    <button key={k} className={on ? '' : 'ml-nav'} onClick={() => pickSkill(k)} aria-pressed={on} style={{ ...navBtn(on), height: '40px' }}>
+                      <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: SKILL_DOT[k], flexShrink: 0 }} />
+                      <span style={{ flex: 1 }}>{k}</span>
+                      <span style={{ fontSize: '13px', color: '#64748B' }}>{files.filter(f => f.skill === k).length}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div style={{ border: '1px solid #E2E8F0', borderRadius: '16px', padding: '14px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: '14px', gap: '8px' }}>
+                <span style={{ fontWeight: 600 }}>Storage</span>
+                <span style={{ color: '#64748B' }}>{fmtSize(usedBytes)} of {QUOTA_LABEL}</span>
+              </div>
+              <div role="progressbar" aria-label="Storage used" aria-valuenow={Math.round(usedPct)} aria-valuemin={0} aria-valuemax={100} style={{ height: '6px', borderRadius: '9999px', background: '#EEF2F7', margin: '10px 0 12px', overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${Math.min(100, Math.max(usedPct, 2))}%`, background: usedPct > 85 ? '#DC2626' : '#4F46E5', borderRadius: '9999px', transition: 'width 0.3s' }} />
+              </div>
+              <div style={{ fontSize: '13px', color: '#64748B', lineHeight: 1.45 }}>
+                {usedPct < 1 ? 'Less than 1%' : `${Math.round(usedPct)}%`} used
+                {largest && <><br />Largest: <span style={{ color: '#334155' }}>{largest.title} · {fmtSize(largest.file_size)}</span></>}
+              </div>
+              <button onClick={() => { pickView('all'); setSortKey('size'); setSortDir('desc'); }} style={{ marginTop: '8px', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '13px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer' }}>Show largest files first</button>
+            </div>
+          </nav>
+
+          {/* Main column */}
+          <main style={{ flex: '999 1 560px', minWidth: 0 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              <label style={{ position: 'relative', flex: '1 1 260px', minWidth: 0 }}>
+                <span style={S.srOnly}>Search your files</span>
+                <span style={{ position: 'absolute', left: '14px', top: '13px', display: 'flex' }}><IconSearch /></span>
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search titles, tags and units"
+                  style={{ width: '100%', boxSizing: 'border-box', height: '44px', padding: '0 14px 0 42px', border: '1px solid #E2E8F0', borderRadius: '12px', fontFamily: 'inherit', fontSize: '15px', color: '#0F172A', background: '#fff' }} />
+              </label>
+              <select aria-label="Level" value={levelFilter} onChange={e => setLevelFilter(e.target.value)} style={{ ...S.select, flex: '0 0 130px' }}>
+                <option value="">All levels</option>
+                {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
+              </select>
+              <select aria-label="Unit" value={unitFilter} onChange={e => setUnitFilter(e.target.value)} disabled={!unitOptions.length} style={{ ...S.select, flex: '0 0 130px' }}>
+                <option value="">All units</option>
+                {unitOptions.map(u => <option key={u} value={u}>{unitLabel(u)}</option>)}
+              </select>
+            </div>
+
+            <div role="group" aria-label="Material" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '12px' }}>{materialPills}</div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minHeight: '32px', margin: '12px 0' }}>
+              <span style={{ fontSize: '15px', fontWeight: 600, marginRight: '4px' }}>{plural(visible.length, 'file')}</span>
+              {chips.map(c => (
+                <button key={c.label} onClick={c.clear} aria-label={`Remove filter ${c.label}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '30px', padding: '0 8px 0 12px', border: '1px solid #C7D2FE', borderRadius: '9999px', background: '#EEF2FF', color: '#4338CA', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
+                  {c.label}<IconClose s={14} c="#4338CA" />
+                </button>
+              ))}
+              {chips.length > 0 && <button onClick={clearAll} style={{ height: '30px', padding: '0 8px', border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#64748B', cursor: 'pointer' }}>Clear all</button>}
+            </div>
+
+            {view === 'needs' && visible.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', marginBottom: '12px', padding: '14px 16px', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '14px', fontSize: '15px', color: '#78350F', lineHeight: 1.45 }}>
+                <span style={{ flex: '1 1 360px' }}>These files are missing a material, skill or level, so they do not show up when you filter. Select them and choose Edit details.</span>
+                <button onClick={() => setSelected(new Set(visible.map(f => f.id)))} style={{ height: '38px', padding: '0 14px', border: '1px solid #FCD34D', borderRadius: '10px', background: '#fff', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#78350F', cursor: 'pointer' }}>Select all {visible.length}</button>
+              </div>
+            )}
+
+            {visible.length === 0 ? (
+              <div style={{ padding: '48px 16px', textAlign: 'center', color: '#64748B', fontSize: '15px', background: '#F8FAFC', borderRadius: '16px', border: '2px dashed #E2E8F0' }}>
+                {view === 'needs' && chips.length === 1 ? 'Every file has its details. Nice work.' : <>No files match. <button onClick={clearAll} style={{ padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer' }}>Clear all filters</button></>}
+              </div>
+            ) : (
+              <div style={{ border: '1px solid #E2E8F0', borderRadius: '16px', overflowX: 'auto' }}>
+                <table style={{ width: '100%', minWidth: '820px', borderCollapse: 'separate', borderSpacing: 0, fontSize: '15px' }}>
+                  <thead>
+                    <tr>
+                      <th scope="col" style={{ ...S.th, width: '44px', padding: '0 0 0 16px' }}>
+                        <input type="checkbox" aria-label="Select all files shown" checked={allVisibleSelected} onChange={toggleSelectAll} style={{ width: '18px', height: '18px', margin: 0, accentColor: '#4F46E5', cursor: 'pointer' }} />
+                      </th>
+                      <th scope="col" aria-sort={ariaSort('title')} style={S.th}><button onClick={() => sortBy('title')} style={S.thBtn}>Name{arrow('title')}</button></th>
+                      <th scope="col" style={{ ...S.th, width: '13%' }}>Skill</th>
+                      <th scope="col" style={{ ...S.th, width: '7%' }}>Level</th>
+                      <th scope="col" style={{ ...S.th, width: '9%' }}>Unit</th>
+                      <th scope="col" aria-sort={ariaSort('size')} style={{ ...S.th, width: '9%' }}><button onClick={() => sortBy('size')} style={S.thBtn}>Size{arrow('size')}</button></th>
+                      <th scope="col" aria-sort={ariaSort('added')} style={{ ...S.th, width: '11%' }}><button onClick={() => sortBy('added')} style={S.thBtn}>Added{arrow('added')}</button></th>
+                      <th scope="col" style={{ ...S.th, width: '136px', textAlign: 'right' }}><span style={S.srOnly}>Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map((f, i) => {
+                      const isSel = selected.has(f.id);
+                      const line = i === visible.length - 1 ? 'none' : '1px solid #EEF2F7';
+                      const td: React.CSSProperties = { padding: '0 12px', borderBottom: line, background: isSel ? '#EEF2FF' : '#fff' };
+                      return (
+                        <tr key={f.id} className={`ml-row${isSel ? ' ml-sel' : ''}`}>
+                          <td style={{ ...td, padding: '0 0 0 16px', height: '62px' }}>
+                            <input type="checkbox" aria-label={`Select ${f.title}`} checked={isSel} onChange={() => toggleSelect(f.id)} style={{ width: '18px', height: '18px', margin: 0, accentColor: '#4F46E5', cursor: 'pointer' }} />
+                          </td>
+                          <td style={td}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                              <span style={{ width: '40px', height: '40px', flexShrink: 0, borderRadius: '10px', background: '#F1F5F9', color: '#475569', fontSize: '11px', fontWeight: 700, letterSpacing: '0.3px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{extOf(f.file_name)}</span>
+                              <div style={{ minWidth: 0 }}>
+                                <button className="ml-title" onClick={() => openPreview(f)} style={{ display: 'block', maxWidth: '100%', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#0F172A', cursor: 'pointer', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.title}</button>
+                                <div style={{ marginTop: '2px', fontSize: '13px', color: '#64748B' }}>{f.type ? matOne(f.type) : missing('No material yet')}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td style={td}>
+                            {f.skill
+                              ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#334155' }}><span style={{ width: '8px', height: '8px', borderRadius: '50%', background: SKILL_DOT[f.skill] || '#94A3B8' }} />{f.skill}</span>
+                              : missing('Missing')}
+                          </td>
+                          <td style={{ ...td, color: '#334155' }}>{f.level || missing('Missing')}</td>
+                          <td style={{ ...td, color: '#334155', whiteSpace: 'nowrap' }}>{unitLabel(f.unit)}</td>
+                          <td style={{ ...td, color: '#64748B', whiteSpace: 'nowrap' }}>{fmtSize(f.file_size)}</td>
+                          <td style={{ ...td, color: '#64748B', whiteSpace: 'nowrap' }}>{fmtDate(f.created_at)}</td>
+                          <td style={{ ...td, padding: '0 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <button className="ml-icon" onClick={() => setStar([f.id], !f.starred)} aria-label={`${f.starred ? 'Remove the star from' : 'Star'} ${f.title}`} aria-pressed={!!f.starred} style={S.iconBtn}><IconStar on={!!f.starred} /></button>
+                            <button className="ml-icon" onClick={() => handleDownload(f)} aria-label={`Download ${f.title}`} title="Download" style={S.iconBtn}><IconDownload c="#475569" /></button>
+                            <button className="ml-icon" onClick={e => openMenu(e, f.id)} aria-label={`More actions for ${f.title}`} aria-haspopup="menu" aria-expanded={menu?.id === f.id} style={{ ...S.iconBtn, background: menu?.id === f.id ? '#EEF2FF' : 'none' }}><IconMore /></button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Bulk action bar */}
+            {selCount > 0 && (
+              <div role="region" aria-label="Selected files" style={{ position: 'sticky', bottom: '20px', zIndex: 20, marginTop: '16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', background: '#0F172A', color: '#fff', borderRadius: '16px', padding: '10px 10px 10px 20px', boxShadow: '0 16px 36px -14px rgba(15,23,42,0.6)' }}>
+                <span style={{ fontSize: '15px', fontWeight: 600, marginRight: '10px' }}>{selCount} selected</span>
+                <button className="ml-bar" onClick={handleBulkDownload} style={S.barBtn}>Download</button>
+                <div style={{ position: 'relative' }}>
+                  <button className="ml-bar" onClick={() => setMoveOpen(!moveOpen)} aria-expanded={moveOpen} style={{ ...S.barBtn, display: 'inline-flex', alignItems: 'center', gap: '6px', background: moveOpen ? '#1E293B' : 'none', borderColor: moveOpen ? '#64748B' : '#334155' }}>Move to <IconChevUp /></button>
+                  {moveOpen && (
+                    <>
+                      <div onClick={() => setMoveOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 1 }} />
+                      <div style={{ position: 'absolute', left: 0, bottom: 'calc(100% + 10px)', zIndex: 2, width: '270px', padding: '8px', boxSizing: 'border-box', background: '#fff', color: '#0F172A', border: '1px solid #E2E8F0', borderRadius: '16px', boxShadow: '0 20px 44px -14px rgba(15,23,42,0.4)' }}>
+                        <div style={{ padding: '6px 10px 8px', fontSize: '14px', fontWeight: 600, color: '#475569' }}>Move {plural(selCount, 'file')} to</div>
+                        {moveOptions(selectedIds).map(o => (
+                          <button key={o.skill} className="ml-item" disabled={o.current} onClick={() => moveFiles(selectedIds, o.skill)} style={{ ...S.menuItem, justifyContent: 'flex-start', gap: '10px', height: '42px', color: o.current ? '#94A3B8' : '#0F172A', cursor: o.current ? 'default' : 'pointer' }}>
+                            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: SKILL_DOT[o.skill], flexShrink: 0 }} />
+                            <span style={{ flex: 1 }}>{o.skill}</span>
+                            {o.current && <span style={{ fontSize: '13px', color: '#64748B' }}>Now here</span>}
+                          </button>
+                        ))}
+                        <div style={{ margin: '6px 4px 2px', padding: '8px 6px 2px', borderTop: '1px solid #EEF2F7', fontSize: '13px', color: '#64748B', lineHeight: 1.4 }}>Level, unit, material and tags stay the same.</div>
+                      </div>
+                    </>
+                  )}
+                </div>
+                <button className="ml-bar" onClick={openBulk} style={S.barBtn}>Edit details</button>
+                <button className="ml-bar" onClick={() => setStar(selectedIds, !allSelStarred)} style={S.barBtn}>{allSelStarred ? 'Remove star' : 'Star'}</button>
+                <button className="ml-bar" onClick={askBulkDelete} style={{ ...S.barBtn, color: '#FCA5A5' }}>Delete</button>
+                <button onClick={clearSelection} style={{ ...S.barBtn, border: 'none', marginLeft: 'auto', color: '#CBD5E1' }}>Clear selection</button>
+              </div>
+            )}
+
+          </main>
         </div>
       )}
 
-      {/* Filter bar */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '20px' }}>
-        <div style={{ position: 'relative', flex: '1 1 220px', minWidth: '180px' }}>
-          <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8', display: 'flex' }}><IconSearch /></span>
-          <input
-            value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Search your activities"
-            style={{ width: '100%', boxSizing: 'border-box', padding: '12px 16px 12px 42px', border: '2px solid #E2E8F0', borderRadius: '12px', fontSize: '0.98rem', color: '#0F172A', outline: 'none' }}
-          />
+      {/* Message (above the selection bar when it shows) */}
+      {toast && (
+        <div role="status" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: selCount > 0 ? '100px' : '24px', zIndex: 9999, width: 'max-content', maxWidth: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', background: toast.type === 'success' ? '#0F172A' : '#7F1D1D', color: '#fff', borderRadius: '16px', padding: '10px 10px 10px 20px', boxShadow: '0 16px 36px -14px rgba(15,23,42,0.6)' }}>
+          {toast.type === 'success' ? <IconCheck /> : <IconAlert />}
+          <span style={{ fontSize: '15px', fontWeight: 500, marginRight: '8px' }}>{toast.text}</span>
+          {toast.actions?.map(a => (
+            <button key={a.label} className={a.primary ? '' : 'ml-bar'} onClick={a.run} style={a.primary ? { ...S.barBtn, border: 'none', background: '#fff', color: '#0F172A', fontWeight: 600 } : S.barBtn}>{a.label}</button>
+          ))}
+          <button onClick={() => setToast(null)} aria-label="Close message" style={S.iconBtn}><IconClose s={16} c="#CBD5E1" /></button>
         </div>
-        <select value={skillFilter} onChange={e => setSkillFilter(e.target.value)} style={selectStyle}>
-          <option value="">All skills</option>
-          {SKILLS.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <select value={levelFilter} onChange={e => setLevelFilter(e.target.value)} style={selectStyle}>
-          <option value="">All levels</option>
-          {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
-        </select>
-        <select value={unitFilter} onChange={e => setUnitFilter(e.target.value)} style={selectStyle} disabled={unitOptions.length === 0}>
-          <option value="">All units</option>
-          {unitOptions.map(u => <option key={u} value={u}>{unitLabel(u)}</option>)}
-        </select>
-        <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} style={selectStyle}>
-          <option value="">All types</option>
-          {TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <select value={sortBy} onChange={e => setSortBy(e.target.value as any)} style={{ ...selectStyle, marginLeft: 'auto' }}>
-          <option value="new">Newest</option>
-          <option value="old">Oldest</option>
-          <option value="az">Title A–Z</option>
-          <option value="large">Largest first</option>
-        </select>
-        {hasFilters && (
-          <button onClick={() => { setSearch(''); setSkillFilter(''); setLevelFilter(''); setUnitFilter(''); setTypeFilter(''); }} style={{ background: 'transparent', border: 'none', color: '#4F46E5', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer' }}>Clear</button>
-        )}
-      </div>
+      )}
 
-      {/* List */}
-      {isLoading ? (
-        <div style={{ textAlign: 'center', padding: '60px', color: '#94A3B8' }}>Loading...</div>
-      ) : files.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '60px 20px', background: '#F8FAFC', borderRadius: '20px', border: '2px dashed #E2E8F0' }}>
-          <div style={{ color: '#CBD5E1', display: 'flex', justifyContent: 'center', marginBottom: '12px' }}><IconCloud /></div>
-          <h3 style={{ margin: '0 0 6px', color: '#0F172A', fontSize: '1.25rem', fontWeight: 600 }}>Your library is empty</h3>
-          <p style={{ color: '#64748B', margin: '0 0 20px' }}>Upload your first lesson or activity to get started.</p>
-          <button onClick={() => fileInputRef.current?.click()} style={{ background: '#4F46E5', border: 'none', color: '#fff', padding: '12px 22px', borderRadius: '12px', fontWeight: 600, fontSize: '0.98rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px' }}><IconUpload /> Upload a file</button>
-        </div>
-      ) : visible.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '50px 20px', color: '#94A3B8', background: '#F8FAFC', borderRadius: '16px', border: '2px dashed #E2E8F0' }}>Nothing matches those filters.</div>
-      ) : (
+      {/* Row menu */}
+      {menu && menuRow && (
         <>
-          {/* Select-all / bulk-action strip */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', padding: '0 4px', minHeight: '22px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '0.9rem', color: '#64748B', fontWeight: 600 }}>
-              <CheckBox checked={allVisibleSelected} onClick={toggleSelectAll} />
-              {selCount > 0 ? `${selCount} selected` : 'Select all'}
-            </label>
-            {selCount > 0 && (
-              <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-                <button onClick={handleBulkDownload} style={linkBtn('#4F46E5')}><IconDownloadSm /> Download</button>
-                <button onClick={() => setBulkDeleteOpen(true)} style={linkBtn('#EF4444')}><IconTrashSm /> Delete</button>
-                <button onClick={clearSelection} style={linkBtn('#94A3B8')}>Clear</button>
-              </div>
+          <div onClick={() => setMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 9980 }} />
+          <div role="menu" aria-label={`Actions for ${menuRow.title}`} style={{ position: 'fixed', top: menu.top, right: menu.right, zIndex: 9981, width: '216px', padding: '6px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 16px 36px -12px rgba(15,23,42,0.28)' }}>
+            {menu.mode === 'main' ? (
+              <>
+                <button role="menuitem" className="ml-item" onClick={() => openPreview(menuRow)} style={S.menuItem}>Preview</button>
+                <button role="menuitem" className="ml-item" onClick={() => openEdit(menuRow)} style={S.menuItem}>Edit details</button>
+                <button role="menuitem" className="ml-item" onClick={() => setMenu({ ...menu, mode: 'move' })} style={S.menuItem}>Move to skill <IconChevR /></button>
+                <button role="menuitem" className="ml-item" onClick={() => openShare(menuRow)} style={S.menuItem}>Share link</button>
+                <button role="menuitem" className="ml-item" onClick={() => startReplace(menuRow)} style={S.menuItem}>Replace file</button>
+                <div style={{ height: '1px', background: '#EEF2F7', margin: '4px 6px' }} />
+                <button role="menuitem" className="ml-item" onClick={() => askDelete(menuRow)} style={{ ...S.menuItem, color: '#B91C1C' }}>Delete</button>
+              </>
+            ) : (
+              <>
+                <button className="ml-item" onClick={() => setMenu({ ...menu, mode: 'main' })} style={{ ...S.menuItem, justifyContent: 'flex-start', gap: '6px', height: '38px', padding: '0 8px', fontSize: '14px', fontWeight: 600, color: '#475569' }}><IconChevL /> Move to</button>
+                <div style={{ height: '1px', background: '#EEF2F7', margin: '2px 6px 4px' }} />
+                {moveOptions([menuRow.id]).map(o => (
+                  <button key={o.skill} role="menuitem" className="ml-item" disabled={o.current} onClick={() => moveFiles([menuRow.id], o.skill)} style={{ ...S.menuItem, justifyContent: 'flex-start', gap: '10px', height: '38px', color: o.current ? '#94A3B8' : '#0F172A', cursor: o.current ? 'default' : 'pointer' }}>
+                    <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: SKILL_DOT[o.skill], flexShrink: 0 }} />
+                    <span style={{ flex: 1 }}>{o.skill}</span>
+                    {o.current && <span style={{ fontSize: '12px', color: '#64748B' }}>Now here</span>}
+                  </button>
+                ))}
+              </>
             )}
-          </div>
-
-          <div style={{ border: '1px solid #E2E8F0', borderRadius: '20px', overflow: 'hidden' }}>
-            {visible.map((f, i) => {
-              const c = tagColor(f.skill);
-              const isSel = selected.has(f.id);
-              const hovered = hoverId === f.id;
-              const rest = [f.type, f.level, unitLabel(f.unit), fmtSize(f.file_size), fmtDate(f.created_at)].filter(Boolean);
-              return (
-                <div
-                  key={f.id}
-                  onMouseEnter={() => setHoverId(f.id)} onMouseLeave={() => setHoverId(null)}
-                  style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px 20px', background: isSel ? '#EEF2FF' : hovered ? '#F8FAFC' : '#fff', borderTop: i === 0 ? 'none' : '1px solid #F1F5F9', transition: 'background 0.15s' }}
-                >
-                  <CheckBox checked={isSel} onClick={() => toggleSelect(f.id)} />
-                  <div style={{ flex: '0 0 auto', width: '42px', height: '42px', borderRadius: '12px', background: c.bg, color: c.fg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconFile /></div>
-                  <div style={{ flex: '1 1 auto', minWidth: 0 }}>
-                    <div style={{ fontSize: '1.02rem', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.title}</div>
-                    <div style={{ fontSize: '0.82rem', color: '#94A3B8', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {f.skill && <span style={{ color: c.fg, fontWeight: 700 }}>{f.skill}</span>}
-                      {f.skill && rest.length > 0 ? ' · ' : ''}
-                      {rest.join(' · ')}
-                    </div>
-                  </div>
-                  <button onClick={() => handleDownload(f)} title="Download" style={{ flex: '0 0 auto', background: 'transparent', border: 'none', color: '#475569', cursor: 'pointer', padding: '8px', borderRadius: '8px', display: 'flex' }}><IconDownload /></button>
-                  <button onClick={() => openEdit(f)} title="Edit details" style={{ flex: '0 0 auto', background: 'transparent', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: '8px', borderRadius: '8px', display: 'flex' }}><IconEdit /></button>
-                  <button onClick={() => setDeleteTarget(f)} title="Delete" style={{ flex: '0 0 auto', background: 'transparent', border: 'none', color: '#CBD5E1', cursor: 'pointer', padding: '8px', borderRadius: '8px', display: 'flex' }}><IconTrash /></button>
-                </div>
-              );
-            })}
           </div>
         </>
       )}
 
-      {/* Editor modal (upload / edit) */}
-      {editor && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15,23,42,0.4)', backdropFilter: 'blur(4px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
-          <div style={{ background: '#fff', borderRadius: '24px', padding: '28px', width: '100%', maxWidth: '460px', boxShadow: '0 20px 40px rgba(0,0,0,0.15)', maxHeight: '90vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <h3 style={{ margin: 0, color: '#0F172A', fontSize: '1.35rem', fontWeight: 600 }}>{editor.mode === 'upload' ? 'Add to library' : 'Edit details'}</h3>
-              <button onClick={() => setEditor(null)} style={{ background: 'transparent', border: 'none', color: '#94A3B8', cursor: 'pointer', display: 'flex' }}><IconClose /></button>
-            </div>
-
-            {/* File chip */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#F8FAFC', borderRadius: '12px', padding: '12px 14px', marginBottom: '20px', border: '1px solid #E2E8F0' }}>
-              <span style={{ color: '#4F46E5', display: 'flex' }}><IconFile /></span>
-              <div style={{ flex: '1 1 auto', minWidth: 0 }}>
-                <div style={{ fontSize: '0.9rem', color: '#0F172A', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {editor.mode === 'upload' ? editor.file.name : (editor.row.file_name || '—')}
-                </div>
-                <div style={{ fontSize: '0.78rem', color: '#94A3B8' }}>
-                  {fmtSize(editor.mode === 'upload' ? editor.file.size : editor.row.file_size)}
+      {/* Preview drawer */}
+      {preview && (
+        <div onClick={() => setPreview(null)} style={{ position: 'fixed', inset: 0, zIndex: 9985, background: 'rgba(15,23,42,0.32)' }}>
+          <aside aria-label="File preview" onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 'min(560px, 100%)', boxSizing: 'border-box', background: '#fff', boxShadow: '-24px 0 48px -24px rgba(15,23,42,0.4)', padding: '24px 28px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ margin: 0, fontSize: '22px', fontWeight: 600, letterSpacing: '-0.3px' }}>{preview.title}</h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', fontSize: '14px', color: '#64748B' }}>
+                  {preview.skill && <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: SKILL_DOT[preview.skill] || '#94A3B8' }} />}
+                  {[preview.skill, matOne(preview.type), preview.level, unitLabel(preview.unit)].filter(Boolean).join(' · ') || 'No details yet'}
                 </div>
               </div>
+              <button onClick={() => setPreview(null)} aria-label="Close preview" style={{ ...S.iconBtn, flexShrink: 0, border: '1px solid #E2E8F0' }}><IconClose /></button>
             </div>
 
-            <label style={{ display: 'block', fontSize: '0.85rem', color: '#64748B', fontWeight: 600, marginBottom: '6px' }}>Title</label>
-            <input value={fTitle} onChange={e => setFTitle(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '11px 14px', border: '2px solid #E2E8F0', borderRadius: '12px', fontSize: '0.98rem', color: '#0F172A', outline: 'none', marginBottom: '16px' }} />
-
-            <div style={{ display: 'flex', gap: '12px', marginBottom: '16px' }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', color: '#64748B', fontWeight: 600, marginBottom: '6px' }}>Skill</label>
-                <select value={fSkill} onChange={e => setFSkill(e.target.value)} style={{ ...selectStyle, width: '100%', boxSizing: 'border-box' }}>
-                  <option value="">—</option>
-                  {SKILLS.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', color: '#64748B', fontWeight: 600, marginBottom: '6px' }}>Level</label>
-                <select value={fLevel} onChange={e => setFLevel(e.target.value)} style={{ ...selectStyle, width: '100%', boxSizing: 'border-box' }}>
-                  <option value="">—</option>
-                  {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
-                </select>
-              </div>
+            <div style={{ background: '#F1F5F9', borderRadius: '16px', padding: canPreview(preview) ? '12px' : '40px 16px', textAlign: 'center' }}>
+              {!canPreview(preview) ? (
+                <div style={{ fontSize: '15px', color: '#475569', lineHeight: 1.5 }}>No preview for {extOf(preview.file_name)} files.<br />Download it to open it.</div>
+              ) : !previewUrl ? (
+                <div style={{ padding: '60px 0', color: '#64748B' }}>Loading preview...</div>
+              ) : isImage(preview) ? (
+                <img src={previewUrl} alt={preview.title} style={{ maxWidth: '100%', maxHeight: '520px', borderRadius: '8px' }} />
+              ) : (
+                <>
+                  <iframe src={previewUrl} title={`Preview of ${preview.title}`} style={{ width: '100%', height: '520px', border: 'none', borderRadius: '8px', background: '#fff' }} />
+                  <a href={previewUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: '10px', fontSize: '14px', fontWeight: 600, color: '#4F46E5' }}>Open full size</a>
+                </>
+              )}
             </div>
 
-            <div style={{ display: 'flex', gap: '12px', marginBottom: '16px' }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', color: '#64748B', fontWeight: 600, marginBottom: '6px' }}>Type</label>
-                <select value={fType} onChange={e => setFType(e.target.value)} style={{ ...selectStyle, width: '100%', boxSizing: 'border-box' }}>
-                  <option value="">—</option>
-                  {TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', color: '#64748B', fontWeight: 600, marginBottom: '6px' }}>Unit <span style={{ color: '#CBD5E1', fontWeight: 500 }}>(optional)</span></label>
-                <input value={fUnit} onChange={e => setFUnit(e.target.value)} placeholder="e.g. Unit 6" style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px', border: '2px solid #E2E8F0', borderRadius: '12px', fontSize: '0.95rem', color: '#0F172A', outline: 'none' }} />
-              </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '130px minmax(0, 1fr)', rowGap: '10px', columnGap: '12px', fontSize: '15px' }}>
+              <span style={{ color: '#64748B' }}>File</span><span style={{ overflowWrap: 'anywhere' }}>{preview.file_name || '—'}</span>
+              <span style={{ color: '#64748B' }}>Size</span><span>{fmtSize(preview.file_size)}</span>
+              <span style={{ color: '#64748B' }}>Added</span><span>{fmtDate(preview.created_at)}</span>
+              <span style={{ color: '#64748B' }}>Last downloaded</span><span>{preview.last_downloaded_at ? fmtDate(preview.last_downloaded_at) : 'Not yet'}</span>
+              <span style={{ color: '#64748B' }}>Tags</span>
+              <span style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {(preview.tags || []).length ? (preview.tags || []).map(t => <span key={t} style={{ background: '#F1F5F9', color: '#334155', borderRadius: '9999px', padding: '2px 10px', fontSize: '13px', fontWeight: 500 }}>{t}</span>) : <span style={{ color: '#94A3B8' }}>None</span>}
+              </span>
             </div>
 
-            <label style={{ display: 'block', fontSize: '0.85rem', color: '#64748B', fontWeight: 600, marginBottom: '6px' }}>Tags <span style={{ color: '#CBD5E1', fontWeight: 500 }}>(optional)</span></label>
-            <input value={fTags} onChange={e => setFTags(e.target.value)} placeholder="inference, fiction" style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px', border: '2px solid #E2E8F0', borderRadius: '12px', fontSize: '0.95rem', color: '#0F172A', outline: 'none', marginBottom: '24px' }} />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              <button onClick={() => handleDownload(preview)} style={S.primary}><IconDownload c="#fff" /> Download</button>
+              <button onClick={() => openShare(preview)} style={S.secondary}>Share link</button>
+              <button onClick={() => openEdit(preview)} style={S.secondary}>Edit details</button>
+              <button onClick={() => startReplace(preview)} style={S.secondary}>Replace file</button>
+            </div>
+            <div style={{ marginTop: 'auto', paddingTop: '14px', borderTop: '1px solid #EEF2F7' }}>
+              <button onClick={() => askDelete(preview)} style={{ height: '40px', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#B91C1C', cursor: 'pointer' }}>Delete this file</button>
+            </div>
+          </aside>
+        </div>
+      )}
 
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <button onClick={() => setEditor(null)} style={{ flex: 1, padding: '12px', background: '#F1F5F9', color: '#475569', borderRadius: '12px', fontWeight: 600, border: 'none', cursor: 'pointer', fontSize: '0.98rem' }}>Cancel</button>
-              <button onClick={handleSave} disabled={isSaving} style={{ flex: 1, padding: '12px', background: isSaving ? '#A5B4FC' : '#4F46E5', color: '#fff', borderRadius: '12px', fontWeight: 600, border: 'none', cursor: isSaving ? 'default' : 'pointer', fontSize: '0.98rem' }}>
-                {isSaving ? (editor.mode === 'upload' ? 'Uploading…' : 'Saving…') : (editor.mode === 'upload' ? 'Save to library' : 'Save changes')}
-              </button>
+      {/* Upload dialog */}
+      {uploadOpen && (
+        <div style={S.overlay}>
+          <div role="dialog" aria-modal="true" aria-label="Upload files" style={{ ...S.dialog, maxWidth: '780px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2 style={S.h2}>Upload files</h2>
+              <button onClick={() => !progress && setUploadOpen(false)} aria-label="Close" style={{ ...S.iconBtn, border: '1px solid #E2E8F0' }}><IconClose /></button>
+            </div>
+
+            <div
+              onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files?.length) addPending(e.dataTransfer.files); }}
+              style={{ border: `2px dashed ${dragOver ? '#4F46E5' : '#C7D2FE'}`, borderRadius: '16px', background: dragOver ? '#EEF2FF' : '#F8FAFF', padding: '22px', textAlign: 'center' }}>
+              <div style={{ fontSize: '16px', fontWeight: 600 }}>Drag files here, or <button onClick={() => fileInputRef.current?.click()} style={{ padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '16px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer', textDecoration: 'underline' }}>choose files</button></div>
+              <div style={{ marginTop: '4px', fontSize: '14px', color: '#64748B' }}>Several at once is fine · up to {MAX_MB} MB each</div>
+            </div>
+
+            {pending.length > 0 && (
+              <div>
+                <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '8px' }}>{plural(pending.length, 'file')} ready · {fmtSize(pendingBytes)}</div>
+                <div style={{ border: '1px solid #E2E8F0', borderRadius: '14px', maxHeight: '320px', overflowY: 'auto' }}>
+                  {pending.map((p, i) => (
+                    <div key={p.key} style={{ padding: '10px 12px', borderBottom: i === pending.length - 1 ? 'none' : '1px solid #EEF2F7' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <span style={{ width: '36px', height: '36px', flexShrink: 0, borderRadius: '9px', background: '#F1F5F9', color: '#475569', fontSize: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{extOf(p.file.name)}</span>
+                        <label style={{ flex: 1, minWidth: 0 }}>
+                          <span style={S.srOnly}>Title for {p.file.name}</span>
+                          <input value={p.title} onChange={e => setPending(prev => prev.map(x => x.key === p.key ? { ...x, title: e.target.value } : x))}
+                            style={{ width: '100%', boxSizing: 'border-box', height: '38px', padding: '0 10px', border: '1px solid #E2E8F0', borderRadius: '9px', fontFamily: 'inherit', fontSize: '15px', color: '#0F172A' }} />
+                        </label>
+                        <span style={{ fontSize: '14px', color: '#64748B', whiteSpace: 'nowrap' }}>{fmtSize(p.file.size)}</span>
+                        <button onClick={() => setPending(prev => prev.filter(x => x.key !== p.key))} disabled={!!progress} aria-label={`Remove ${p.file.name}`} style={{ ...S.iconBtn, width: '36px', height: '36px' }}><IconClose s={16} c="#64748B" /></button>
+                      </div>
+                      {p.dup && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', margin: '10px 0 0 48px', padding: '10px 12px', background: '#FFFBEB', borderRadius: '10px', fontSize: '14px', color: '#92400E' }}>
+                          <span style={{ flex: '1 1 260px' }}>You already have a file with this name.</span>
+                          <button onClick={() => setPending(prev => prev.filter(x => x.key !== p.key))} style={{ height: '34px', padding: '0 12px', border: '1px solid #FDE68A', borderRadius: '9px', background: '#fff', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#92400E', cursor: 'pointer' }}>Skip it</button>
+                          <button onClick={() => setPending(prev => prev.map(x => x.key === p.key ? { ...x, dup: false } : x))} style={{ height: '34px', padding: '0 12px', border: '1px solid #FDE68A', borderRadius: '9px', background: '#fff', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#92400E', cursor: 'pointer' }}>Upload anyway</button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '8px' }}>Details for {pending.length > 1 ? `all ${pending.length} files` : 'this file'}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                <label style={S.label}>Skill
+                  <select value={uSkill} onChange={e => setUSkill(e.target.value)} style={S.field}>
+                    <option value="">Choose later</option>
+                    {SKILLS.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </label>
+                <label style={S.label}>Material
+                  <select value={uType} onChange={e => setUType(e.target.value)} style={S.field}>
+                    <option value="">Choose later</option>
+                    {MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}: {m.hint.toLowerCase()}</option>)}
+                  </select>
+                </label>
+                <label style={S.label}>Level
+                  <select value={uLevel} onChange={e => setULevel(e.target.value)} style={S.field}>
+                    <option value="">Choose later</option>
+                    {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                </label>
+                <label style={S.label}>Unit <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+                  <input value={uUnit} onChange={e => setUUnit(e.target.value)} placeholder="e.g. Unit 6" style={S.field} />
+                </label>
+              </div>
+              <label style={{ ...S.label, marginTop: '10px' }}>Tags <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+                <input value={uTags} onChange={e => setUTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
+              </label>
+            </div>
+
+            {overQuota && <div style={{ padding: '10px 12px', background: '#FEF2F2', borderRadius: '10px', fontSize: '14px', color: '#991B1B' }}>These files would go over your {QUOTA_LABEL} of storage. Remove some files first.</div>}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+              <span style={{ fontSize: '14px', color: '#64748B' }}>{progress ? `Uploading ${progress.done + (progress.done < progress.total ? 1 : 0)} of ${progress.total}…` : "You can change any file's details later."}</span>
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button onClick={() => setUploadOpen(false)} disabled={!!progress} style={S.secondary}>Cancel</button>
+                <button onClick={handleUpload} disabled={!pending.length || !!progress || overQuota} style={{ ...S.primary, opacity: !pending.length || progress || overQuota ? 0.55 : 1, cursor: !pending.length || progress || overQuota ? 'default' : 'pointer' }}>
+                  {progress ? 'Uploading…' : pending.length > 1 ? `Upload ${pending.length} files` : 'Upload file'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Single delete confirmation */}
-      {deleteTarget && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15,23,42,0.4)', backdropFilter: 'blur(4px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
-          <div style={{ background: '#fff', borderRadius: '24px', padding: '32px', width: '90%', maxWidth: '400px', boxShadow: '0 20px 40px rgba(0,0,0,0.1)', textAlign: 'center' }}>
-            <div style={{ width: '64px', height: '64px', background: '#FEF2F2', color: '#EF4444', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}><IconTrash /></div>
-            <h3 style={{ margin: '0 0 12px', color: '#0F172A', fontSize: '1.4rem' }}>Delete this file?</h3>
-            <p style={{ color: '#64748B', margin: '0 0 24px', lineHeight: 1.5 }}>“{deleteTarget.title}” will be permanently removed from your library. This cannot be undone.</p>
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <button onClick={() => setDeleteTarget(null)} style={{ flex: 1, padding: '12px', background: '#F1F5F9', color: '#475569', borderRadius: '12px', fontWeight: 600, border: 'none', cursor: 'pointer' }}>Cancel</button>
-              <button onClick={executeDelete} style={{ flex: 1, padding: '12px', background: '#EF4444', color: '#fff', borderRadius: '12px', fontWeight: 600, border: 'none', cursor: 'pointer' }}>Yes, Delete</button>
+      {/* Edit details (one file) */}
+      {editRow && (
+        <div style={S.overlay}>
+          <div role="dialog" aria-modal="true" aria-label="Edit details" style={{ ...S.dialog, maxWidth: '520px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2 style={S.h2}>Edit details</h2>
+              <button onClick={() => setEditRow(null)} aria-label="Close" style={{ ...S.iconBtn, border: '1px solid #E2E8F0' }}><IconClose /></button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#F8FAFC', borderRadius: '12px', padding: '12px 14px', border: '1px solid #E2E8F0' }}>
+              <span style={{ width: '36px', height: '36px', flexShrink: 0, borderRadius: '9px', background: '#fff', border: '1px solid #E2E8F0', color: '#475569', fontSize: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{extOf(editRow.file_name)}</span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '14px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{editRow.file_name || '—'}</div>
+                <div style={{ fontSize: '13px', color: '#64748B' }}>{fmtSize(editRow.file_size)}</div>
+              </div>
+            </div>
+            <label style={S.label}>Title
+              <input value={fTitle} onChange={e => setFTitle(e.target.value)} style={S.field} />
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+              <label style={S.label}>Skill
+                <select value={fSkill} onChange={e => setFSkill(e.target.value)} style={S.field}><option value="">—</option>{SKILLS.map(s => <option key={s} value={s}>{s}</option>)}</select>
+              </label>
+              <label style={S.label}>Level
+                <select value={fLevel} onChange={e => setFLevel(e.target.value)} style={S.field}><option value="">—</option>{LEVELS.map(l => <option key={l} value={l}>{l}</option>)}</select>
+              </label>
+              <label style={S.label}>Material
+                <select value={fType} onChange={e => setFType(e.target.value)} style={S.field}><option value="">—</option>{MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}</option>)}</select>
+              </label>
+              <label style={S.label}>Unit <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+                <input value={fUnit} onChange={e => setFUnit(e.target.value)} placeholder="e.g. Unit 6" style={S.field} />
+              </label>
+            </div>
+            {fType && <div style={{ marginTop: '-8px', fontSize: '13px', color: '#64748B' }}>{matOne(fType)}: {MATERIALS.find(m => m.key === fType)?.hint.toLowerCase()}</div>}
+            <label style={S.label}>Tags <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+              <input value={fTags} onChange={e => setFTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button onClick={() => setEditRow(null)} style={S.secondary}>Cancel</button>
+              <button onClick={saveEdit} disabled={isSaving} style={{ ...S.primary, opacity: isSaving ? 0.6 : 1 }}>{isSaving ? 'Saving…' : 'Save changes'}</button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Bulk delete confirmation */}
-      {bulkDeleteOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15,23,42,0.4)', backdropFilter: 'blur(4px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
-          <div style={{ background: '#fff', borderRadius: '24px', padding: '32px', width: '90%', maxWidth: '400px', boxShadow: '0 20px 40px rgba(0,0,0,0.1)', textAlign: 'center' }}>
-            <div style={{ width: '64px', height: '64px', background: '#FEF2F2', color: '#EF4444', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}><IconTrash /></div>
-            <h3 style={{ margin: '0 0 12px', color: '#0F172A', fontSize: '1.4rem' }}>Delete {selCount} file{selCount !== 1 ? 's' : ''}?</h3>
-            <p style={{ color: '#64748B', margin: '0 0 24px', lineHeight: 1.5 }}>The selected file{selCount !== 1 ? 's' : ''} will be permanently removed from your library. This cannot be undone.</p>
+      {/* Edit details (several files) */}
+      {bulkOpen && selCount > 0 && (
+        <div style={S.overlay}>
+          <div role="dialog" aria-modal="true" aria-label={`Edit details of ${selCount} files`} style={{ ...S.dialog, maxWidth: '600px' }}>
+            <div>
+              <h2 style={S.h2}>Edit details of {plural(selCount, 'file')}</h2>
+              <p style={{ margin: '6px 0 0', fontSize: '15px', color: '#64748B', lineHeight: 1.5 }}>Only what you change is saved. Everything else stays as it is in each file.</p>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '96px', overflowY: 'auto' }}>
+              {visibleSelected.map(f => <span key={f.id} style={{ background: '#F1F5F9', color: '#334155', borderRadius: '9999px', padding: '4px 12px', fontSize: '14px' }}>{f.title}</span>)}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+              {([
+                ['Skill', bSkill, setBSkill, SKILLS.map(s => [s, s])],
+                ['Level', bLevel, setBLevel, LEVELS.map(l => [l, l])],
+                ['Material', bType, setBType, MATERIALS.map(m => [m.key, m.one])],
+              ] as [string, string, (v: string) => void, string[][]][]).map(([label, value, setter, opts]) => (
+                <label key={label} style={S.label}>{label}
+                  <select value={value} onChange={e => setter(e.target.value)} style={{ ...S.field, color: value ? '#0F172A' : '#64748B', border: value ? '2px solid #4F46E5' : S.field.border }}>
+                    <option value="">Keep as it is</option>
+                    {opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                  </select>
+                </label>
+              ))}
+              <label style={S.label}>Unit
+                <input value={bUnit} onChange={e => setBUnit(e.target.value)} placeholder="Keep as it is" style={{ ...S.field, border: bUnit.trim() ? '2px solid #4F46E5' : S.field.border }} />
+              </label>
+            </div>
+            <label style={S.label}>Add tags
+              <input value={bTags} onChange={e => setBTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button onClick={() => setBulkOpen(false)} style={S.secondary}>Cancel</button>
+              <button onClick={saveBulk} disabled={isSaving} style={{ ...S.primary, opacity: isSaving ? 0.6 : 1 }}>{isSaving ? 'Saving…' : 'Save changes'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Share link */}
+      {share && (
+        <div style={S.overlay}>
+          <div role="dialog" aria-modal="true" aria-label="Share link" style={{ ...S.dialog, maxWidth: '520px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2 style={S.h2}>Share with a student</h2>
+              <button onClick={() => setShare(null)} aria-label="Close" style={{ ...S.iconBtn, border: '1px solid #E2E8F0' }}><IconClose /></button>
+            </div>
+            <p style={{ margin: 0, fontSize: '15px', color: '#475569', lineHeight: 1.5 }}>
+              Anyone with this link can download "{share.row.title}" until <strong>{fmtDate(share.until)}</strong>. It can't be switched off early, unless you replace or delete the file. Share it only with your student.
+            </p>
+            <label style={S.label}>Link
+              <input readOnly value={share.url} onFocus={e => e.currentTarget.select()} style={{ ...S.field, fontSize: '13px', color: '#475569', background: '#F8FAFC' }} />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button onClick={() => setShare(null)} style={S.secondary}>Done</button>
+              <button onClick={copyShare} style={S.primary}>{copied ? 'Copied' : 'Copy link'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm (delete, replace) */}
+      {confirm && (
+        <div style={{ ...S.overlay, zIndex: 9995, alignItems: 'center' }}>
+          <div role="alertdialog" aria-modal="true" aria-label={confirm.title} style={{ ...S.dialog, maxWidth: '420px', textAlign: 'center' }}>
+            <h2 style={{ ...S.h2, fontSize: '21px' }}>{confirm.title}</h2>
+            <p style={{ margin: 0, color: '#475569', lineHeight: 1.5 }}>{confirm.body}</p>
             <div style={{ display: 'flex', gap: '12px' }}>
-              <button onClick={() => setBulkDeleteOpen(false)} style={{ flex: 1, padding: '12px', background: '#F1F5F9', color: '#475569', borderRadius: '12px', fontWeight: 600, border: 'none', cursor: 'pointer' }}>Cancel</button>
-              <button onClick={executeBulkDelete} style={{ flex: 1, padding: '12px', background: '#EF4444', color: '#fff', borderRadius: '12px', fontWeight: 600, border: 'none', cursor: 'pointer' }}>Yes, Delete</button>
+              <button onClick={() => setConfirm(null)} style={{ ...S.secondary, flex: 1, justifyContent: 'center' }}>Cancel</button>
+              <button onClick={confirm.onConfirm} style={{ ...(confirm.danger ? S.danger : S.primary), flex: 1, justifyContent: 'center' }}>{confirm.confirmLabel}</button>
             </div>
           </div>
         </div>
