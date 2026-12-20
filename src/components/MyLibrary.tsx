@@ -149,6 +149,7 @@ export const MyLibrary: React.FC = () => {
 
   const [files, setFiles]       = useState<LibFile[]>([]);
   const [isLoading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   // Filters
   const [view, setView]               = useState<View>('all');
@@ -213,8 +214,8 @@ export const MyLibrary: React.FC = () => {
   const sb = async () => getSupabaseClient((await getToken({ template: 'supabase' })) || '');
 
   // ── Data ──────────────────────────────────────────────────────────────────
-  const fetchFiles = async () => {
-    setLoading(true);
+  const fetchFiles = async (showLoading = false) => {
+    if (showLoading) setLoading(true);
     try {
       const supabase = await sb();
       const { data, error } = await supabase
@@ -223,10 +224,11 @@ export const MyLibrary: React.FC = () => {
         .order('created_at', { ascending: false });
       if (error) throw error;
       setFiles((data || []) as LibFile[]);
-    } catch (e) { console.error(e); showToast('Could not load your library.', 'error'); }
+      setLoadError(false);
+    } catch (e) { console.error(e); setLoadError(true); showToast('Could not load your library.', 'error'); }
     finally { setLoading(false); }
   };
-  useEffect(() => { fetchFiles(); }, []);
+  useEffect(() => { fetchFiles(true); }, []);
 
   // Patch rows locally (keeps the screen in step without a reload)
   const patchLocal = (ids: string[], patch: (f: LibFile) => Partial<LibFile>) =>
@@ -316,7 +318,15 @@ export const MyLibrary: React.FC = () => {
   if (levelFilter) chips.push({ label: levelFilter, clear: () => setLevelFilter('') });
   if (unitFilter)  chips.push({ label: unitLabel(unitFilter), clear: () => setUnitFilter('') });
   if (search.trim()) chips.push({ label: `"${search.trim()}"`, clear: () => setSearch('') });
-  const clearAll = () => { setView('all'); setSkillFilter(''); setTypeFilter(''); setLevelFilter(''); setUnitFilter(''); setSearch(''); };
+  const resetSort = () => { setSortKey('added'); setSortDir('desc'); };
+  const isDefaultSort = view === 'recent' || (sortKey === 'added' && sortDir === 'desc');
+  if (!isDefaultSort) {
+    const sortLabel = sortKey === 'size' ? (sortDir === 'desc' ? 'Largest first' : 'Smallest first')
+      : sortKey === 'title' ? (sortDir === 'asc' ? 'Title A to Z' : 'Title Z to A') : 'Oldest first';
+    chips.push({ label: sortLabel, clear: resetSort });
+  }
+  const clearAll = () => { setView('all'); setSkillFilter(''); setTypeFilter(''); setLevelFilter(''); setUnitFilter(''); setSearch(''); resetSort(); };
+  const largestFirst = view !== 'recent' && sortKey === 'size' && sortDir === 'desc';
 
   // ── Selection (scoped to what's visible) ─────────────────────────────────────
   const visibleSelected = visible.filter(f => selected.has(f.id));
@@ -355,7 +365,7 @@ export const MyLibrary: React.FC = () => {
         .update({ skill, updated_at: new Date().toISOString() }).in('id', ids);
       if (error) throw error;
       showToast(`Moved ${plural(ids.length, 'file')} to ${skill}`, 'success', [
-        { label: `Open ${skill}`, run: () => { setToast(null); setView('all'); setTypeFilter(''); setSkillFilter(skill); } },
+        { label: `Open ${skill}`, run: () => { setToast(null); setView('all'); setTypeFilter(''); setLevelFilter(''); setUnitFilter(''); setSearch(''); setSkillFilter(skill); } },
         { label: 'Undo', primary: true, run: () => { setToast(null); undoMove(prev); } },
       ]);
     } catch (e) { console.error(e); showToast('Could not move the files. Try again.', 'error'); fetchFiles(); }
@@ -499,7 +509,7 @@ export const MyLibrary: React.FC = () => {
           skill: uSkill || null,
           level: uLevel || null,
           unit: uUnit.trim() || null,
-          type: uType || null,
+          type: uType || (['PPT', 'PPTX', 'KEY'].includes(extOf(p.file.name)) ? 'Presentation' : null),
           tags: parseTags(uTags),
           storage_path: path,
           file_name: p.file.name,
@@ -519,7 +529,8 @@ export const MyLibrary: React.FC = () => {
       showToast(`${plural(done.length, 'file')} added. ${failed} could not be uploaded; they are still in the list.`, 'error');
     } else {
       setUploadOpen(false); setPending([]);
-      showToast(`Added ${plural(done.length, 'file')} to your library`);
+      showToast(`Added ${plural(done.length, 'file')} to your library`, 'success',
+        chips.length ? [{ label: 'Show all files', primary: true, run: () => { setToast(null); clearAll(); } }] : undefined);
     }
   };
 
@@ -564,6 +575,7 @@ export const MyLibrary: React.FC = () => {
     try {
       const url = await signedUrl(row, SHARE_DAYS * 24 * 60 * 60, true);
       setShare({ row, url, until: new Date(Date.now() + SHARE_DAYS * 24 * 60 * 60 * 1000) });
+      markDownloaded([row.id]);
     } catch (e) { console.error(e); showToast('Could not make a link.', 'error'); }
   };
   const openQrFull = () => {
@@ -694,13 +706,19 @@ export const MyLibrary: React.FC = () => {
             <h2 style={{ margin: 0, fontSize: '28px', fontWeight: 600, letterSpacing: '-0.5px' }}>My Library</h2>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#F1F5F9', color: '#475569', borderRadius: '9999px', padding: '3px 10px 3px 8px', fontSize: '13px', fontWeight: 600 }}><IconLock /> Private</span>
           </div>
-          <p style={{ margin: '4px 0 0', fontSize: '15px', color: '#64748B' }}>{plural(files.length, 'file')} · Only visible to you</p>
+          <p style={{ margin: '4px 0 0', fontSize: '15px', color: '#64748B' }}>{isLoading ? 'Only visible to you' : `${plural(files.length, 'file')} · Only visible to you`}</p>
         </div>
         <button onClick={() => openUpload()} style={S.primary}><IconUpload c="#fff" /> Upload files</button>
       </div>
 
       {isLoading ? (
         <div style={{ textAlign: 'center', padding: '60px', color: '#64748B' }}>Loading...</div>
+      ) : loadError && files.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '60px 20px', marginTop: '24px', background: '#FEF2F2', borderRadius: '20px', border: '1px solid #FECACA' }}>
+          <h3 style={{ margin: '0 0 6px', fontSize: '20px', fontWeight: 600 }}>Your library could not be loaded</h3>
+          <p style={{ color: '#7F1D1D', margin: '0 0 20px' }}>Your files are safe. Check your internet connection and try again.</p>
+          <button onClick={() => fetchFiles(true)} style={S.primary}>Try again</button>
+        </div>
       ) : files.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '60px 20px', marginTop: '24px', background: '#F8FAFC', borderRadius: '20px', border: '2px dashed #E2E8F0' }}>
           <h3 style={{ margin: '0 0 6px', fontSize: '20px', fontWeight: 600 }}>Your library is empty</h3>
@@ -749,7 +767,7 @@ export const MyLibrary: React.FC = () => {
                 {usedPct < 1 ? 'Less than 1%' : `${Math.round(usedPct)}%`} used
                 {largest && <><br />Largest: <span style={{ color: '#334155' }}>{largest.title} · {fmtSize(largest.file_size)}</span></>}
               </div>
-              <button onClick={() => { pickView('all'); setSortKey('size'); setSortDir('desc'); }} style={{ marginTop: '8px', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '13px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer' }}>Show largest files first</button>
+              <button onClick={() => { if (largestFirst) resetSort(); else { pickView('all'); setSortKey('size'); setSortDir('desc'); } }} style={{ marginTop: '8px', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '13px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer' }}>{largestFirst ? 'Back to newest first' : 'Show largest files first'}</button>
             </div>
           </nav>
 
@@ -809,7 +827,7 @@ export const MyLibrary: React.FC = () => {
                       <th scope="col" style={{ ...S.th, width: '84px' }}>Unit</th>
                       <th scope="col" aria-sort={ariaSort('size')} style={{ ...S.th, width: '84px' }}><button onClick={() => sortBy('size')} style={S.thBtn}>Size{arrow('size')}</button></th>
                       <th scope="col" aria-sort={ariaSort('added')} style={{ ...S.th, width: '112px' }}><button onClick={() => sortBy('added')} style={S.thBtn}>Added{arrow('added')}</button></th>
-                      <th scope="col" style={{ ...S.th, width: '136px', textAlign: 'right', position: 'sticky', right: 0 }}><span style={S.srOnly}>Actions</span></th>
+                      <th scope="col" style={{ ...S.th, width: '176px', textAlign: 'right', position: 'sticky', right: 0 }}><span style={S.srOnly}>Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -828,7 +846,6 @@ export const MyLibrary: React.FC = () => {
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                                   <button className="ml-title" onClick={() => openPreview(f)} title={f.title} style={{ display: 'block', minWidth: 0, maxWidth: '100%', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#0F172A', cursor: 'pointer', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.title}</button>
-                                  {f.starred && <span title="Starred" style={{ display: 'flex', flexShrink: 0 }}><IconStar on small /></span>}
                                 </div>
                                 <div style={{ marginTop: '2px', fontSize: '13px', color: '#64748B' }}>{f.type ? matOne(f.type) : missing('No material yet')}</div>
                               </div>
@@ -844,6 +861,7 @@ export const MyLibrary: React.FC = () => {
                           <td style={{ ...td, color: '#64748B', whiteSpace: 'nowrap' }}>{fmtSize(f.file_size)}</td>
                           <td style={{ ...td, color: '#64748B', whiteSpace: 'nowrap' }}>{fmtDate(f.created_at)}</td>
                           <td style={{ ...td, padding: '0 8px', textAlign: 'right', whiteSpace: 'nowrap', position: 'sticky', right: 0 }}>
+                            <button className="ml-icon" onClick={() => setStar([f.id], !f.starred)} aria-label={`${f.starred ? 'Remove the star from' : 'Star'} ${f.title}`} aria-pressed={!!f.starred} title={f.starred ? 'Remove star' : 'Star'} style={S.iconBtn}><IconStar on={!!f.starred} /></button>
                             <button className="ml-icon" onClick={() => handleDownload(f)} aria-label={`Download ${f.title}`} title="Download" style={S.iconBtn}><IconDownload c="#4F46E5" /></button>
                             <button className="ml-icon" onClick={() => openShare(f)} aria-label={`Share ${f.title} with a QR code`} title="Share with a QR code" style={S.iconBtn}><IconQr /></button>
                             <button className="ml-icon" onClick={e => openMenu(e, f.id)} aria-label={`More actions for ${f.title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.id === f.id} style={{ ...S.iconBtn, background: menu?.id === f.id ? '#EEF2FF' : 'none' }}><IconMore /></button>
@@ -912,7 +930,6 @@ export const MyLibrary: React.FC = () => {
                 <button role="menuitem" className="ml-item" onClick={() => openPreview(menuRow)} style={S.menuItem}>Preview</button>
                 <button role="menuitem" className="ml-item" onClick={() => openEdit(menuRow)} style={S.menuItem}>Edit details</button>
                 <button role="menuitem" className="ml-item" onClick={() => setMenu({ ...menu, mode: 'move' })} style={S.menuItem}>Move to skill <IconChevR /></button>
-                <button role="menuitem" className="ml-item" onClick={() => { setMenu(null); setStar([menuRow.id], !menuRow.starred); }} style={S.menuItem}>{menuRow.starred ? 'Remove star' : 'Star'}</button>
                 <button role="menuitem" className="ml-item" onClick={() => startReplace(menuRow)} style={S.menuItem}>Replace file</button>
                 <div style={{ height: '1px', background: '#EEF2F7', margin: '4px 6px' }} />
                 <button role="menuitem" className="ml-item" onClick={() => askDelete(menuRow)} style={{ ...S.menuItem, color: '#B91C1C' }}>Delete</button>
@@ -968,7 +985,7 @@ export const MyLibrary: React.FC = () => {
               <span style={{ color: '#64748B' }}>File</span><span style={{ overflowWrap: 'anywhere' }}>{preview.file_name || '—'}</span>
               <span style={{ color: '#64748B' }}>Size</span><span>{fmtSize(preview.file_size)}</span>
               <span style={{ color: '#64748B' }}>Added</span><span>{fmtDate(preview.created_at)}</span>
-              <span style={{ color: '#64748B' }}>Last downloaded</span><span>{preview.last_downloaded_at ? fmtDate(preview.last_downloaded_at) : 'Not yet'}</span>
+              <span style={{ color: '#64748B' }}>Last used</span><span>{preview.last_downloaded_at ? fmtDate(preview.last_downloaded_at) : 'Not yet'}</span>
               <span style={{ color: '#64748B' }}>Tags</span>
               <span style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                 {(preview.tags || []).length ? (preview.tags || []).map(t => <span key={t} style={{ background: '#F1F5F9', color: '#334155', borderRadius: '9999px', padding: '2px 10px', fontSize: '13px', fontWeight: 500 }}>{t}</span>) : <span style={{ color: '#94A3B8' }}>None</span>}
