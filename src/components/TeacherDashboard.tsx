@@ -3,11 +3,11 @@ import { useAuth } from '@clerk/clerk-react';
 import { GradingPortal } from './GradingPortal';
 import { getSupabaseClient } from '../supabaseClient';
 import { generateStudentFeedback } from '../aiGenerator';
-import { client } from '../sanityClient'; 
 import { ActivityGenerator } from './ActivityGenerator';
 import { ExamMode } from './ExamMode';
 import { AttendancePortal } from './AttendancePortal';
 import { MyLibrary } from './MyLibrary';
+import { LiveArena } from './LiveArena';
 
 const IconMail      = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>);
 const IconTrash     = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>);
@@ -19,11 +19,6 @@ const IconChart     = () => (<svg width="24" height="24" viewBox="0 0 24 24" fil
 const IconEdit      = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>);
 const IconPaperclip = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>);
 const IconPlay      = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>);
-const IconTrophy    = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8M12 17v4M7 4h10M5 4h14v4a7 7 0 01-14 0V4z"></path></svg>);
-const IconSwords    = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"></polyline><line x1="13" y1="19" x2="19" y2="13"></line><line x1="16" y1="16" x2="20" y2="20"></line><line x1="19" y1="21" x2="21" y2="19"></line><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"></polyline><line x1="5" y1="14" x2="9" y2="18"></line><line x1="7" y1="17" x2="4" y2="20"></line><line x1="3" y1="19" x2="5" y2="21"></line></svg>);
-const IconCrown     = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="2 16 5 4 12 9 19 4 22 16 2 16"></polygon><line x1="2" y1="20" x2="22" y2="20"></line></svg>);
-const IconHourglass = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 22h14"></path><path d="M5 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path></svg>);
-const IconInfinity  = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 1 0 0-8c-2 0-4 1.33-6 4Z"></path></svg>);
 const IconSparkles  = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z"></path><path d="m14 7 3 3"></path><path d="M5 6v4"></path><path d="M19 14v4"></path><path d="M10 2v2"></path><path d="M7 8H3"></path><path d="M21 16h-4"></path><path d="M11 3H9"></path></svg>);
 const IconClipboard = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>);
 const IconCalendarCheck = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><polyline points="9 16 11 18 15 14"></polyline></svg>);
@@ -31,17 +26,6 @@ const IconExternal  = () => (<svg width="18" height="18" viewBox="0 0 24 24" fil
 const IconArchive   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>);
 const IconRestore   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 14 4 9 9 4"></polyline><path d="M4 9h11a5 5 0 0 1 0 10h-5"></path></svg>);
 const IconLibrary   = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>);
-
-// Format a duration stored in seconds as "Xm YYs" (or "Ys" under a minute).
-// e.g. 90 -> "1m 30s", 65 -> "1m 05s", 45 -> "45s". The stored value keeps its
-// decimal for tie-breaking; we only round for display here.
-const formatTime = (totalSeconds: any): string => {
-  if (totalSeconds == null || isNaN(Number(totalSeconds))) return '0s';
-  const s = Math.round(Number(totalSeconds));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return m > 0 ? `${m}m ${String(rem).padStart(2, '0')}s` : `${rem}s`;
-};
 
 
 export const TeacherDashboard: React.FC = () => {
@@ -89,45 +73,8 @@ export const TeacherDashboard: React.FC = () => {
 
   // ── Record editor ─────────────────────────────────────────────────────────
 
-  // ── Live Arena ────────────────────────────────────────────────────────────
-  const [liveQuizTopic, setLiveQuizTopic]   = useState('');
-  const [liveGameMode, setLiveGameMode]     = useState<'standard'|'tug-of-war-all'|'tug-of-war-captain'>('standard');
-  const [liveTimeLimit, setLiveTimeLimit]   = useState<number|null>(20);
-  const [activeSession, setActiveSession]   = useState<any|null>(null);
-  const [liveParticipants, setLiveParticipants] = useState<any[]>([]);
-  const [isCreatingLobby, setIsCreatingLobby] = useState(false);
-  const [availableQuizzes, setAvailableQuizzes] = useState<{title:string,category:string}[]>([]);
-
   // ── Effects ───────────────────────────────────────────────────────────────
   useEffect(() => { fetchMessages(); fetchStudents(); }, []);
-
-  useEffect(() => {
-    if (adminTab === 'arena') {
-      client.fetch('*[_type == "practiceBank"]{ title, category }').then((data:any) => {
-        const v = data.filter((d:any) => d.title);
-        setAvailableQuizzes(v);
-        if (v.length > 0 && !liveQuizTopic) setLiveQuizTopic(v[0].title);
-      }).catch(console.error);
-    }
-  }, [adminTab]);
-
-  useEffect(() => {
-    if (!activeSession) return;
-    let channel: any;
-    const sort = (p:any[]) => [...p].sort((a,b) => { const ca=a.correct_answers||0,cb=b.correct_answers||0; return cb!==ca?cb-ca:(b.score||0)-(a.score||0); });
-    const setup = async () => {
-      const token = await getToken({ template:'supabase' });
-      const supabase = getSupabaseClient(token||'');
-      const {data,error} = await supabase.from('live_participants').select('*').eq('session_id',activeSession.id).order('correct_answers',{ascending:false}).order('score',{ascending:false});
-      if (!error && data) setLiveParticipants(data);
-      channel = supabase.channel(`arena_${activeSession.id}`).on('postgres_changes',{event:'*',schema:'public',table:'live_participants',filter:`session_id=eq.${activeSession.id}`},(payload:any)=>{
-        if (payload.eventType==='INSERT') setLiveParticipants(prev=>prev.find(p=>p.id===payload.new.id)?prev:sort([...prev,payload.new]));
-        else if (payload.eventType==='UPDATE') setLiveParticipants(prev=>sort(prev.map(p=>p.id===payload.new.id?payload.new:p)));
-      }).subscribe();
-    };
-    setup();
-    return () => { if (channel) channel.unsubscribe(); };
-  }, [activeSession, getToken]);
 
   // ── Memoized data ─────────────────────────────────────────────────────────
   const threads = useMemo(() => {
@@ -214,53 +161,7 @@ export const TeacherDashboard: React.FC = () => {
     } catch {showToast('Failed to send.','error');} finally {setIsSendingCompose(false);}
   };
 
-  // ── Student management ────────────────────────────────────────────────────
-  const handleLaunchLobby = async () => {
-    if (!liveQuizTopic.trim()) return;
-    setIsCreatingLobby(true);
-    try {
-      const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-
-      // Auto-close any stuck active/waiting sessions before launching a new one.
-      // Prevents students from accidentally joining old games from previous classes.
-      await supabase
-        .from('live_sessions')
-        .update({ status: 'finished' })
-        .in('status', ['active', 'waiting']);
-
-      const pin = Math.floor(1000+Math.random()*9000).toString();
-      const {data,error} = await supabase.from('live_sessions').insert([{pin_code:pin,quiz_id:liveQuizTopic,status:'waiting',game_mode:liveGameMode,time_limit:liveTimeLimit}]).select().single();
-      if (error) throw error;
-      setActiveSession(data); setLiveParticipants([]); showToast('Lobby created!','success');
-    } catch {showToast('Failed to create lobby.','error');} finally {setIsCreatingLobby(false);}
-  };
-  const handleStartGame = async () => {
-    if (!activeSession) return;
-    try {
-      const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-      const {data,error} = await supabase.from('live_sessions').update({status:'active'}).eq('id',activeSession.id).select().single();
-      if (error) throw error;
-      setActiveSession(data); showToast('Game Started!','success');
-    } catch {showToast('Failed to start.','error');}
-  };
-  const handleEndGame = async () => {
-    if (!activeSession) return;
-    try {
-      const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-      await supabase.from('live_sessions').update({status:'finished'}).eq('id',activeSession.id);
-      setActiveSession(null); setLiveParticipants([]); setLiveQuizTopic(''); showToast('Session closed.','success');
-    } catch {showToast('Failed to close.','error');}
-  };
-
-  // ── Derived values ────────────────────────────────────────────────────────
-  const isGameActive  = activeSession?.status==='active'||activeSession?.status==='finished';
-  const isTugOfWar    = activeSession?.game_mode==='tug-of-war-all'||activeSession?.game_mode==='tug-of-war-captain';
-  const bluePoints    = liveParticipants.filter(p=>p.team==='blue').reduce((s,p)=>s+(Number(p.correct_answers)||0),0);
-  const redPoints     = liveParticipants.filter(p=>p.team==='red').reduce((s,p)=>s+(Number(p.correct_answers)||0),0);
-  const bluePercent   = (bluePoints+redPoints)===0?50:(bluePoints/(bluePoints+redPoints))*100;
-  const grammarQuizzes = availableQuizzes.filter(q=>q.category?.toLowerCase()==='grammar');
-  const vocabQuizzes   = availableQuizzes.filter(q=>q.category?.toLowerCase()==='vocabulary');
-  const pronQuizzes    = availableQuizzes.filter(q=>q.category?.toLowerCase()==='pronunciation');
+  // ── Derived values ──
   const activeThread   = threads.find(t=>t.email===selectedThreadEmail);
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -432,105 +333,10 @@ export const TeacherDashboard: React.FC = () => {
         <GradingPortal students={students} setStudents={setStudents} fetchStudents={fetchStudents} showToast={showToast} />
       </div>
 
-      {/* ── LIVE ARENA ── */}
-      {adminTab==='arena' && (
-        <div style={{backgroundColor:'#fff',borderRadius:'32px',padding:'40px',border:'1px solid #E2E8F0',boxShadow:'0 10px 30px rgba(0,0,0,0.02)',minHeight:'600px',display:'flex',flexDirection:'column'}}>
-          {!activeSession && (
-            <div style={{maxWidth:'800px',margin:'0 auto',textAlign:'center',padding:'40px 0'}}>
-              <div style={{background:'#FEF3C7',color:'#D97706',width:'80px',height:'80px',borderRadius:'50%',display:'flex',alignItems:'center',justifyContent:'center',margin:'0 auto 24px'}}><IconPlay/></div>
-              <h2 style={{fontSize:'2.5rem',color:'#0F172A',marginBottom:'16px',fontWeight:'700'}}>Host a Live Contest</h2>
-              <p style={{color:'#64748B',fontSize:'1.2rem',marginBottom:'40px',lineHeight:'1.6'}}>Select a topic and choose how your students will compete today.</p>
-              <div style={{textAlign:'left',background:'#F8FAFC',padding:'32px',borderRadius:'24px',border:'1px solid #E2E8F0'}}>
-                <label style={{display:'block',fontSize:'1.1rem',fontWeight:'700',color:'#334155',marginBottom:'12px'}}>Select Practice Hub Quiz</label>
-                <div style={{position:'relative',marginBottom:'32px'}}>
-                  <select value={liveQuizTopic} onChange={e=>setLiveQuizTopic(e.target.value)} style={{width:'100%',padding:'18px',borderRadius:'12px',border:'2px solid #CBD5E1',fontSize:'1.1rem',outline:'none',backgroundColor:'#fff',cursor:'pointer',appearance:'none',color:'#0F172A',fontWeight:'500'}}>
-                    <option value="" disabled>-- Choose a Lesson --</option>
-                    {grammarQuizzes.length>0&&<optgroup label="Grammar">{grammarQuizzes.map((q,i)=><option key={`g-${i}`} value={q.title}>{q.title}</option>)}</optgroup>}
-                    {vocabQuizzes.length>0&&<optgroup label="Vocabulary">{vocabQuizzes.map((q,i)=><option key={`v-${i}`} value={q.title}>{q.title}</option>)}</optgroup>}
-                    {pronQuizzes.length>0&&<optgroup label="Pronunciation">{pronQuizzes.map((q,i)=><option key={`p-${i}`} value={q.title}>{q.title}</option>)}</optgroup>}
-                  </select>
-                  <div style={{position:'absolute',right:'18px',top:'50%',transform:'translateY(-50%)',pointerEvents:'none',color:'#64748B',fontSize:'1.2rem'}}>▼</div>
-                </div>
-                <label style={{display:'block',fontSize:'1.1rem',fontWeight:'700',color:'#334155',marginBottom:'12px'}}>Game Format</label>
-                <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'16px',marginBottom:'32px'}}>
-                  {([['standard','#4F46E5','#EEF2FF',<IconTrophy/>,'Individual Brawl','Random questions.\nEvery student for themselves.'],['tug-of-war-all','#D97706','#FEF3C7',<IconSwords/>,'Tug-of-War (All)','Synchronized.\nEveryone pulls.'],['tug-of-war-captain','#059669','#ECFDF5',<IconCrown/>,'Tug-of-War (Captain)','Synchronized.\nOnly Captain answers.']] as [string,string,string,React.ReactNode,string,string][]).map(([mode,col,bg,icon,label,desc])=>(
-                    <button key={mode} onClick={()=>setLiveGameMode(mode as any)} style={{padding:'20px 16px',borderRadius:'16px',border:liveGameMode===mode?`2px solid ${col}`:'1px solid #E2E8F0',background:liveGameMode===mode?bg:'#fff',color:liveGameMode===mode?col:'#64748B',display:'flex',flexDirection:'column',alignItems:'center',gap:'12px',cursor:'pointer',transition:'all 0.2s'}}>
-                      {icon}<div style={{fontSize:'1.05rem',fontWeight:'700'}}>{label}</div>
-                      <div style={{fontSize:'0.85rem',opacity:0.8,textAlign:'center',lineHeight:'1.4',whiteSpace:'pre-line'}}>{desc}</div>
-                    </button>
-                  ))}
-                </div>
-                <label style={{display:'block',fontSize:'1.1rem',fontWeight:'700',color:'#334155',marginBottom:'12px'}}>Time Limit Per Question</label>
-                <div style={{display:'flex',gap:'12px',marginBottom:'32px'}}>
-                  {[20,60,null].map(time=>(
-                    <button key={time||'unlimited'} onClick={()=>setLiveTimeLimit(time)} style={{flex:1,padding:'16px',borderRadius:'12px',border:liveTimeLimit===time?'2px solid #4F46E5':'1px solid #E2E8F0',background:liveTimeLimit===time?'#EEF2FF':'#fff',color:liveTimeLimit===time?'#4F46E5':'#64748B',fontWeight:'700',fontSize:'1.1rem',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:'8px'}}>
-                      {time?<><IconHourglass/> {time}s</>:<><IconInfinity/> Unlimited</>}
-                    </button>
-                  ))}
-                </div>
-                <button onClick={handleLaunchLobby} disabled={isCreatingLobby||!liveQuizTopic.trim()} style={{width:'100%',padding:'20px',background:'#0F172A',color:'#fff',border:'none',borderRadius:'12px',fontSize:'1.2rem',fontWeight:'700',cursor:(isCreatingLobby||!liveQuizTopic.trim())?'not-allowed':'pointer',opacity:!liveQuizTopic.trim()?0.5:1}}>
-                  {isCreatingLobby?'Initializing...':'Launch Secure Lobby'}
-                </button>
-              </div>
-            </div>
-          )}
-          {activeSession && (
-            <div style={{display:'flex',gap:'40px',alignItems:'flex-start'}}>
-              <div style={{flex:isGameActive?'0 0 250px':'1',background:'#F8FAFC',padding:isGameActive?'32px 24px':'40px',borderRadius:'32px',border:'1px solid #E2E8F0',textAlign:'center',display:'flex',flexDirection:'column',alignItems:'center',transition:'all 0.4s cubic-bezier(0.4,0,0.2,1)'}}>
-                <h3 style={{fontSize:isGameActive?'1rem':'1.4rem',color:'#475569',margin:'0 0 8px',textTransform:'uppercase',letterSpacing:'1px'}}>Join at litnlearn.com/play</h3>
-                <h1 style={{fontSize:isGameActive?'3.5rem':'5rem',color:'#0F172A',margin:'0 0 24px',fontWeight:'800',letterSpacing:'4px'}}>{activeSession.pin_code}</h1>
-                <div style={{background:'#fff',padding:isGameActive?'16px':'24px',borderRadius:'24px',boxShadow:'0 10px 25px rgba(0,0,0,0.05)',marginBottom:'32px',display:'flex',justifyContent:'center'}}>
-                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=${isGameActive?'120x120':'200x200'}&data=${encodeURIComponent(`https://litnlearn.com/play?pin=${activeSession.pin_code}`)}`} alt="QR" width={isGameActive?120:200} height={isGameActive?120:200}/>
-                </div>
-                {activeSession.status==='waiting'
-                  ?<button onClick={handleStartGame} style={{background:'#10B981',color:'#fff',padding:'16px 40px',fontSize:'1.2rem',fontWeight:'700',borderRadius:'9999px',border:'none',cursor:'pointer',boxShadow:'0 10px 20px rgba(16,185,129,0.3)',width:'100%'}}>Start Game</button>
-                  :<button onClick={handleEndGame}   style={{background:'#EF4444',color:'#fff',padding:'16px 40px',fontSize:'1.2rem',fontWeight:'700',borderRadius:'9999px',border:'none',cursor:'pointer',boxShadow:'0 10px 20px rgba(239,68,68,0.3)',    width:'100%'}}>End Game</button>
-                }
-              </div>
-              <div style={{flex:'1',minWidth:0,background:'#fff',borderRadius:'32px',border:'1px solid #E2E8F0',padding:'32px',boxShadow:'0 10px 30px rgba(0,0,0,0.02)',maxHeight:'700px',overflowY:'auto'}}>
-                {isTugOfWar&&activeSession.status!=='waiting'&&(
-                  <div style={{marginBottom:'40px',padding:'24px',background:'#F8FAFC',borderRadius:'24px',border:'1px solid #E2E8F0'}}>
-                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'20px'}}>
-                      <div style={{fontSize:'1.6rem',fontWeight:'800',color:'#3B82F6',display:'flex',alignItems:'center',gap:'12px'}}><div style={{width:'24px',height:'24px',background:'#3B82F6',borderRadius:'6px'}}></div> Team Blue <span style={{opacity:0.6}}>({bluePoints})</span></div>
-                      <div style={{background:'#E2E8F0',color:'#475569',padding:'6px 16px',borderRadius:'9999px',fontWeight:'800',fontSize:'1rem',letterSpacing:'1px'}}>VS</div>
-                      <div style={{fontSize:'1.6rem',fontWeight:'800',color:'#EF4444',display:'flex',alignItems:'center',gap:'12px'}}><span style={{opacity:0.6}}>({redPoints})</span> Team Red <div style={{width:'24px',height:'24px',background:'#EF4444',borderRadius:'6px'}}></div></div>
-                    </div>
-                    <div style={{width:'100%',height:'32px',background:'#EF4444',borderRadius:'16px',position:'relative',overflow:'hidden',boxShadow:'inset 0 4px 10px rgba(0,0,0,0.1)'}}>
-                      <div style={{height:'100%',width:`${bluePercent}%`,background:'#3B82F6',transition:'width 0.6s cubic-bezier(0.4,0,0.2,1)'}}/>
-                      <div style={{position:'absolute',top:0,bottom:0,left:`${bluePercent}%`,width:'6px',background:'#fff',transform:'translateX(-50%)',boxShadow:'0 0 10px rgba(0,0,0,0.5)',transition:'left 0.6s cubic-bezier(0.4,0,0.2,1)',zIndex:10}}/>
-                    </div>
-                  </div>
-                )}
-                {(!isTugOfWar||activeSession.status==='waiting')&&(
-                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'24px',borderBottom:'1px solid #E2E8F0',paddingBottom:'16px'}}>
-                    <h3 style={{fontSize:'1.8rem',color:'#0F172A',margin:0}}>{activeSession.status==='waiting'?'Waiting for Players...':'Live Leaderboard'}</h3>
-                    <span style={{background:'#F1F5F9',color:'#475569',padding:'8px 16px',borderRadius:'9999px',fontWeight:'700',fontSize:'1.1rem'}}>{liveParticipants.length} Joined</span>
-                  </div>
-                )}
-                {liveParticipants.length===0
-                  ?<div style={{textAlign:'center',padding:'60px 20px',color:'#94A3B8',fontSize:'1.2rem',fontWeight:'500'}}>Awaiting connections...</div>
-                  :<div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
-                    {liveParticipants.map((player,index)=>(
-                      <div key={player.id} style={{display:'flex',alignItems:'center',background:index===0&&activeSession.status!=='waiting'&&!isTugOfWar?'#FEF3C7':'#fff',padding:'16px 24px',borderRadius:'16px',border:index===0&&activeSession.status!=='waiting'&&!isTugOfWar?'2px solid #F59E0B':`1px solid ${player.team==='blue'?'#BFDBFE':player.team==='red'?'#FECACA':'#E2E8F0'}`,transition:'all 0.3s',gap:'16px'}}>
-                        <div style={{width:'40px',fontSize:'1.2rem',fontWeight:'800',color:player.team==='blue'?'#3B82F6':player.team==='red'?'#EF4444':'#94A3B8',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
-                          {isTugOfWar?<div style={{width:'16px',height:'16px',borderRadius:'4px',background:player.team==='blue'?'#3B82F6':player.team==='red'?'#EF4444':'#E2E8F0'}}/>:`#${index+1}`}
-                        </div>
-                        <div style={{fontSize:'1.2rem',fontWeight:'700',color:'#0F172A',flexGrow:1,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{player.nickname}</div>
-                        <div style={{display:'flex',alignItems:'center',gap:'12px',flexShrink:0,whiteSpace:'nowrap'}}>
-                          {player.finished_at&&<div style={{background:'#10B981',color:'#fff',padding:'6px 12px',borderRadius:'8px',fontSize:'0.85rem',fontWeight:'800',textTransform:'uppercase'}}>Done</div>}
-                          {player.total_questions!=null&&<div style={{fontSize:'1.1rem',color:'#10B981',fontWeight:'800',background:'#ECFDF5',padding:'8px 16px',borderRadius:'12px'}}>✓ {player.correct_answers||0}/{player.total_questions}</div>}
-                          {player.total_time!=null&&<div style={{fontSize:'1.1rem',color:'#64748B',fontWeight:'700',background:'#F1F5F9',padding:'8px 16px',borderRadius:'12px'}}>{formatTime(player.total_time)}</div>}
-                          <div style={{fontSize:'1.3rem',fontWeight:'800',color:'#4F46E5',background:'#EEF2FF',padding:'8px 20px',borderRadius:'12px'}}>{player.score} pts</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                }
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      {/* ── LIVE ARENA ── (kept mounted, so a running game survives switching tabs) */}
+      <div style={{display: adminTab==='arena' ? undefined : 'none'}}>
+        <LiveArena showToast={showToast} />
+      </div>
 
       {/* ── CONTENT STUDIO ── */}
       {adminTab==='studio' && <ActivityGenerator/>}
