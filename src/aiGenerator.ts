@@ -174,6 +174,9 @@ async function callAI(prompt: string): Promise<string | null> {
   return (await callGemini(prompt, supabaseUrl, anonKey)) ?? (await callGroq(prompt, supabaseUrl, anonKey));
 }
 
+/** Gemini, then Groq. Null when neither answers. For callers outside this file. */
+export const askAI = (prompt: string): Promise<string | null> => callAI(prompt);
+
 // ─────────────────────────────────────────────────────────────────────────────
 // UTILITIES
 // ─────────────────────────────────────────────────────────────────────────────
@@ -311,7 +314,7 @@ function validateQuestions(questions: any[], activityType: string, numQ: number)
     return false;
   }
   for (const q of questions) {
-    if (!q.q || typeof q.q !== 'string' || q.q.trim().length < 5) return false;
+    if (!q.q || typeof q.q !== 'string' || q.q.trim().length < (activityType === 'Matching Definitions' ? 2 : 5)) return false; // a term can be short: "cook"
     switch (activityType) {
       case 'Multiple Choice':
       case 'Synonyms (MC)':
@@ -374,11 +377,13 @@ The items array must contain EXACTLY 5 statements.`;
   return requestJSON<TFItem[]>(prompt, (p) => {
     const items = p?.items;
     if (!Array.isArray(items) || items.length < 5) return null;
+    // Models sometimes answer false or "false". Those used to become "True" in
+    // the answer key. Anything that is neither true nor false is rejected.
     const five = items.slice(0, 5).map((it: any) => ({
       q: String(it.q ?? '').trim(),
-      answer: (it.answer === 'False' ? 'False' : 'True') as 'True' | 'False',
+      answer: ({ true: 'True', false: 'False' } as Record<string, 'True' | 'False'>)[String(it.answer).trim().toLowerCase()],
     }));
-    if (five.some((it) => it.q.length < 5)) return null;
+    if (five.some((it) => it.q.length < 5 || !it.answer)) return null;
     return five;
   });
 }
@@ -1022,7 +1027,7 @@ The questions array must contain EXACTLY ${numQ} items.`;
     const retry = await callAI(prompt);
     if (!retry) return null;
     const retryParsed = extractJSON(retry);
-    return retryParsed;
+    return validateQuestions(retryParsed.questions, activityType, numQ) ? retryParsed : null;
   } catch (err) {
     console.error('🚨 Failed to parse grammar JSON:', err);
     return null;
@@ -1074,7 +1079,7 @@ The questions array must contain EXACTLY ${numQ} items.`;
     const retry = await callAI(prompt);
     if (!retry) return null;
     const retryParsed = extractJSON(retry);
-    return retryParsed;
+    return validateQuestions(retryParsed.questions, activityType, numQ) ? retryParsed : null;
   } catch (err) {
     console.error('🚨 Failed to parse vocabulary JSON:', err);
     return null;
@@ -1198,7 +1203,9 @@ function tidyFeedback(raw: string): string {
   const li = paras.length - 1;
   if (li >= 0) {
     const last = paras[li];
-    const sentences = last.match(/[^.!?]+[.!?]+["'’)\]]*/g);
+    // A sentence ends at punctuation followed by a space, so "7.5/10" and
+    // "Elllo.org" stay whole (they used to come out as "7. 5/10" and "Elllo. org").
+    const sentences = last.match(/[\s\S]+?[.!?]+["'’)\]]*(?=\s|$)/g);
     if (sentences && sentences.length >= 2) {
       const rebuilt = sentences.join(' ').replace(/\s+/g, ' ').trim();
       const noLoss = rebuilt.replace(/\s/g, '').length >= last.replace(/\s/g, '').length - 2;
@@ -1217,40 +1224,40 @@ export async function generateStudentFeedback(
   studentName:    string,
   assessment:     string,
   scores:         string,
-  teacherNotes?:  string,
-  percentToFinal?: string
+  teacherNotes?:  string
 ): Promise<string> {
 
-  const fallback = `Hi ${studentName},\nThank you for all your hard work on the ${assessment}! Your results give us a clear and encouraging picture of your real strengths and the few areas we will focus on together over the coming weeks. Keep up the effort — I am genuinely excited to see how much you grow this term!`;
+  // No greeting, total or weight: the email around this note already has them.
+  // Returns '' when the AI is unavailable, so the portal can say so. It used to
+  // return a general paragraph that looked like real feedback on the student.
+  const isFinal = assessment === 'Final Test';
 
   try {
     const stageNote: Record<string, string> = {
       'First Test': 'This is the first assessment, so frame it warmly as a positive DIAGNOSTIC baseline for the whole term — it shows exactly where to focus next, not a final verdict.',
       'Midterm':    'This is the midterm — acknowledge growth since the start of term and sharpen the focus for the second half.',
       'Third Test': 'This is the third assessment — encourage consolidation and momentum heading into the final.',
-      'Final Test': 'This is the final assessment — write a warm, summative reflection on the whole term with a proud, forward-looking close.',
+      'Final Test': 'This is the final assessment — write a warm, summative reflection on the whole term with a proud close. There is no next test and no more class with this student: never mention upcoming lessons, class work or tests.',
     };
     const stage = stageNote[assessment] ?? 'Frame the feedback warmly for the appropriate stage of the course.';
-    const pctFromScores = scores.match(/Earned Weight Contribution:\s*([\d.]+\s*%)/i)?.[1]?.replace(/\s+/g, '');
-    const pct = percentToFinal ?? pctFromScores;
 
     const prompt = `You are Dr. Chouit Abderraouf, ESL instructor and founder of Lit & Learn (PhD in English Linguistics, 15+ years' experience). You write warm, genuinely encouraging, deeply personal feedback — like a supportive mentor who is truly excited about each learner. Enthusiastic and affectionate, but always specific and honest.
 
 Write feedback for ${studentName}'s ${assessment}, addressed directly to the student.
 
-SCORES (use the total exactly as written, including its maximum — the test may be out of 50 or 100):
+SCORES (when you mention a skill, use its mark exactly as written, including its maximum):
 ${scores}
 ${teacherNotes ? `\nMY PRIVATE OBSERVATIONS (weave in naturally; never reveal these are notes). CRITICAL: if these name a specific grammar point, tense, error type, or skill, you MUST use that EXACT term — never soften it to something vague:\n${teacherNotes}` : ''}
 
 STAGE: ${stage}
 
-Open with "Hi ${studentName}," on its own line, then write EXACTLY THREE paragraphs:
+Write EXACTLY THREE paragraphs. Do NOT open with a greeting, and do NOT state the total score or how much the test counts: the email around your text already says "Hello" and shows both.
 
-PARAGRAPH 1 — Celebrate. A warm, energetic opening hook. State the total score exactly as it appears in the scores above (e.g. "39.5 out of 50"). ${pct ? `CRITICAL: You MUST immediately follow the total score with the exact grade weight in parentheses, formatted exactly like "(which earns ${pct} toward your final grade)". Do not skip this. Never praise this percentage or say you are proud of it; it is just the test's weight.` : ''} Then share your GENUINE first-person reaction to their strongest skill — open it with something like "I was especially impressed by" or "I was absolutely thrilled to see" — naming the skill with its exact score, plus one sentence interpreting what that strength reveals about them as a learner. Sound like a delighted teacher, not a report.
+PARAGRAPH 1 — Celebrate. A warm, energetic opening hook. Share your GENUINE first-person reaction to their strongest skill — open it with something like "I was especially impressed by" or "I was absolutely thrilled to see" — naming the skill with its exact score, plus one sentence interpreting what that strength reveals about them as a learner. Sound like a delighted teacher, not a report.
 
-PARAGRAPH 2 — Grow. Turn warmly to what comes next, but be ACCURATE and TARGETED. Address ONLY (a) any skill that genuinely scored lower and (b) the specific issues listed in MY OBSERVATIONS above. A lower mark in one skill does NOT mean the other skills need work — never imply a strong skill needs improvement, and never invent things to fix. My observations may be grouped by skill area (e.g. GRAMMAR, VOCABULARY, WRITING); when they are, attribute each issue to its stated area. If one skill clearly trails the others, you MAY bridge from a high-scoring skill to the lowest-scoring skill (e.g., "To help your [low skill] match your strong [high skill]..."). NEVER compare two high-scoring skills to each other. Mention any low score only in passing, use my EXACT terms for each issue, and use collaborative "we" for the work ahead.
+PARAGRAPH 2 — Grow. Turn warmly to what comes next, but be ACCURATE and TARGETED. Address ONLY (a) any skill that genuinely scored lower and (b) the specific issues listed in MY OBSERVATIONS above. A lower mark in one skill does NOT mean the other skills need work — never imply a strong skill needs improvement, and never invent things to fix. My observations may be grouped by skill area (e.g. GRAMMAR, VOCABULARY, WRITING); when they are, attribute each issue to its stated area. If one skill clearly trails the others, you MAY bridge from a high-scoring skill to the lowest-scoring skill (e.g., "To help your [low skill] match your strong [high skill]..."). NEVER compare two high-scoring skills to each other. Mention any low score only in passing, use my EXACT terms for each issue, and ${isFinal ? 'address this as advice the student can follow alone after the course ("you", not "we")' : 'use collaborative "we" for the work ahead'}.
 
-PARAGRAPH 3 — Equip & uplift. Recommend 1-3 SPECIFIC online tools that directly target THIS student's weak area, each with a concrete action (what to actually do on it). These are things the STUDENT does at home, so address them with "you" ("you can try...", "I recommend...") — NEVER "we can explore/use"; "we" is only for the shared in-class work. Introduce them warmly and mention they are completely free (e.g. "A wonderful way to practice at home is to use the completely free..."), and suggest a light, doable habit such as "just a few minutes a day". Include the signature idea that practising digitally at home "trains the eye/ear" so the right choices feel natural during the PAPER tests in class. Close on EXACTLY ONE forward-looking sentence that names the specific skill we are growing (e.g. "I can't wait to watch your writing catch up to your wonderful speaking skills!"), and END the entire feedback there. Do NOT add a second forward-looking line before or after it, and avoid vague filler.
+PARAGRAPH 3 — Equip & uplift. Recommend 1-3 SPECIFIC online tools that directly target THIS student's weak area, each with a concrete action (what to actually do on it). These are things the STUDENT does at home, so address them with "you" ("you can try...", "I recommend...") — NEVER "we can explore/use"; "we" is only for the shared in-class work. Introduce them warmly and mention they are completely free (e.g. "A wonderful way to practice at home is to use the completely free..."), and suggest a light, doable habit such as "just a few minutes a day". Include the signature idea that practising digitally at home "trains the eye/ear" so the right choices feel natural ${isFinal ? 'in real life' : 'during the PAPER tests in class'}. Close on EXACTLY ONE forward-looking sentence that names the specific skill ${isFinal ? 'to keep growing (e.g. "With a little regular practice, your writing will catch up to your wonderful speaking skills!")' : 'we are growing (e.g. "I can\'t wait to watch your writing catch up to your wonderful speaking skills!")'}, and END the entire feedback there. Do NOT add a second forward-looking line before or after it, and avoid vague filler.
 
 NEVER label a skill as "your highest-scoring" or "your lowest-scoring skill," and never explain the structure of your own feedback. Praise the strong skill directly and let the weaker one come through naturally via its score, exactly as a thoughtful teacher would.
 
@@ -1258,7 +1265,7 @@ SCORES BELONG TO THE STUDENT: always write "your writing score of 7/10", NEVER "
 
 FORBIDDEN WORDS & PHRASES (FATAL ERROR IF USED): testament, delve, utilize, leverage, enhance, foster, embark, undoubtedly, tapestry, underscore, showcase, "room for growth", "indicates that", "solid foundation", "make significant progress". Use plain, warm verbs instead.
 
-CRITICAL ENDING RULE: You must end the entire email on the single "catch up to" sentence. Do not prepend it with "I'm excited to see..." or any other summary.
+CRITICAL ENDING RULE: You must end on that single forward-looking sentence, with no second one and no summary.
 
 RESOURCE POOL — pick from these, matching the tool to the weak skill. VARY your picks from student to student; do NOT default to the same website every time:
 ${RESOURCE_POOL}
@@ -1270,25 +1277,27 @@ STYLE:
 - Vary sentence openings; do not start consecutive sentences with the same word.
 - NO sign-off or signature — end on the final encouraging sentence.
 
-Output ONLY the feedback: the "Hi ${studentName}," line followed by the three paragraphs.`;
+Output ONLY the three paragraphs.`;
 
     const text = await callAI(prompt);
-    return text ? tidyFeedback(text) : fallback;
+    if (!text) return '';
+    // Models sometimes greet anyway; the email has its own greeting.
+    return tidyFeedback(text.trim().replace(/^(hi|hello|dear)\b[^\n,!]{0,60}[,!]\s*\n+/i, ''));
 
   } catch (err) {
     console.error('🚨 generateStudentFeedback error:', err);
-    return fallback;
+    return '';
   }
 }
 // ═════════════════════════════════════════════════════════════════════════════
 // generateProgressReport — end-of-term paper report, written per student
 // ─────────────────────────────────────────────────────────────────────────────
-// One call produces BOTH the four per-test remarks AND the back-page report so
-// the model keeps all five pieces distinct and non-repetitive. It is fed THIS
+// Writes the back-page report only: the notes beside each test are written by
+// ProgressReport itself. It is fed THIS
 // student's exact numbers, skill trends, and the teacher's chosen traits, so
 // there is nothing generic to fall back on. Routes through callAI (Gemini →
-// Groq) via requestJSON, with a deterministic fallback for a full provider
-// outage that is STILL built from the student's own data.
+// Groq) via requestJSON. When neither answers it throws, and the page says so;
+// "Write the report" still works without any AI.
 // ═════════════════════════════════════════════════════════════════════════════
 
 // ── PUBLIC TYPES (consumed by ProgressReport.tsx) ────────────────────────────
@@ -1296,7 +1305,7 @@ Output ONLY the feedback: the "Hi ${studentName}," line followed by the three pa
 export interface ProgressTestInput {
   /** 'First Test' | 'Midterm' | 'Third Test' | 'Final Test' */
   name: string;
-  /** 10 / 30 / 10 / 50 */
+  /** From gradingPolicy; 0 for a practice (formative) test. */
   weight: number;
   status: 'graded' | 'absent' | 'na' | 'pending';
   /** 0–100 whole-test mastery. Omit unless status === 'graded'. */
@@ -1312,7 +1321,10 @@ export interface ProgressSkillProfile {
 }
 
 export interface ProgressReportInput {
+  /** The name the report uses ("Camila"), already tidied by the caller. */
   studentName: string;
+  /** Set on the student's profile; 'they' when it is not. */
+  pronoun?: 'she' | 'he' | 'they' | null;
   level: string;
   /** All four canonical tests, in order. */
   tests: ProgressTestInput[];
@@ -1331,15 +1343,11 @@ export interface ProgressReportInput {
 }
 
 export interface ProgressReportOutput {
-  /** One remark per test, aligned by name to the input tests. */
-  testNotes: { name: string; note: string }[];
   /** 2 paragraphs, or 3 when a progression line is requested. */
   reportParagraphs: string[];
 }
 
 // ── helpers (local; do not clash with existing names) ─────────────────────────
-
-function prCap(s: string): string { return s ? s[0].toUpperCase() + s.slice(1) : s; }
 
 function prList(items: string[]): string {
   const a = items.filter(Boolean);
@@ -1350,11 +1358,12 @@ function prList(items: string[]): string {
 
 /** Human-readable line for one test, fed to the model as ground truth. */
 function prTestLine(t: ProgressTestInput): string {
-  if (t.status === 'na')      return `- ${t.name} (${t.weight}%): NOT APPLICABLE — exclude from the report.`;
-  if (t.status === 'pending') return `- ${t.name} (${t.weight}%): NOT YET TAKEN.`;
-  if (t.status === 'absent')  return `- ${t.name} (${t.weight}%): ABSENT — no marks recorded.`;
+  const w = t.weight > 0 ? `counts for ${t.weight}% of the grade` : 'practice test, does not count toward the grade';
+  if (t.status === 'na')      return `- ${t.name} (${w}): NOT APPLICABLE — exclude from the report.`;
+  if (t.status === 'pending') return `- ${t.name} (${w}): NOT YET TAKEN.`;
+  if (t.status === 'absent')  return `- ${t.name} (${w}): ABSENT — no marks recorded.`;
   const skills = (t.skills || []).map(s => `${s.label} ${s.pct}%`).join(', ');
-  return `- ${t.name} (${t.weight}%): ${Math.round(t.mastery ?? 0)}% overall | ${skills}`;
+  return `- ${t.name} (${w}): ${Math.round(t.mastery ?? 0)}% overall | ${skills}`;
 }
 
 const PR_TREND_WORD: Record<string, string> = {
@@ -1363,56 +1372,15 @@ const PR_TREND_WORD: Record<string, string> = {
   flat: 'holding steady',
 };
 
-// Deterministic safety net — only used if BOTH providers fail. Still specific to
-// the student's data so an outage never prints a blank or a generic template.
-function prFallback(input: ProgressReportInput): ProgressReportOutput {
-  const name = input.studentName.split(' ')[0];
-
-  const testNotes = input.tests.map(t => {
-    if (t.status === 'na')      return { name: t.name, note: '' };
-    if (t.status === 'pending') return { name: t.name, note: 'Not yet taken.' };
-    if (t.status === 'absent')  return { name: t.name, note: 'Absent — no marks recorded.' };
-    const m = Math.round(t.mastery ?? 0);
-    const sorted = [...(t.skills || [])].sort((a, b) => b.pct - a.pct);
-    const top = sorted[0]?.label.toLowerCase();
-    const low = sorted[sorted.length - 1]?.label.toLowerCase();
-    const band = m >= 85 ? 'An excellent' : m >= 80 ? 'A strong' : m >= 70 ? 'A solid' : m >= 60 ? 'A fair' : 'A difficult';
-    const tail = top && low && top !== low ? ` — strongest in ${top}, with ${low} to build on.` : '.';
-    return { name: t.name, note: `${band} result (${m}%)${tail}` };
-  });
-
-  const traitClause = input.traits.length ? `a ${prList(input.traits)} student` : 'a committed student';
-  const strengthClause = input.strengths.length
-    ? ` Their strongest work has been in ${prList(input.strengths.map(s => s.toLowerCase()))}.`
-    : '';
-  const p1 = `${name} is ${traitClause} who has approached the term with real care.${strengthClause}`;
-
-  const focus = input.focusSkill;
-  const p2 = focus
-    ? `The main area to keep building is ${focus.label.toLowerCase()}, currently ${PR_TREND_WORD[focus.trend]}. Steady, focused practice here will feed directly into ${name}'s overall comprehension and confidence.`
-    : `${name} has no single weak area to flag; the goal now is to consolidate and keep the momentum going.`;
-
-  const paras = [p1, p2];
-  if (input.includeProgression) {
-    paras.push(
-      input.meetsRequirements
-        ? `Based on these results, ${name} is performing well within the expectations for this level.`
-        : `These results show ${name} still working toward the expectations for this level; continued effort will close the gap.`
-    );
-  }
-  return { testNotes, reportParagraphs: paras };
-}
-
 // ── main ──────────────────────────────────────────────────────────────────────
 
 export async function generateProgressReport(
   input: ProgressReportInput,
 ): Promise<ProgressReportOutput> {
-  const name = sanitize(input.studentName);
-  const first = name.split(' ')[0];
-
-  const gradedTests = input.tests.filter(t => t.status === 'graded' || t.status === 'absent');
-  const notesWanted = input.tests.filter(t => t.status !== 'na').length;
+  const first = sanitize(input.studentName);
+  const pronoun = { she: 'she/her', he: 'he/his', they: 'they/their' }[input.pronoun || 'they'];
+  // Without a weighted test there is no verdict to report.
+  const progression = input.includeProgression && input.meetsRequirements != null;
 
   const testBlock   = input.tests.map(prTestLine).join('\n');
   const profileBlock = input.profile
@@ -1428,15 +1396,15 @@ export async function generateProgressReport(
     ? `${input.focusSkill.label} (${PR_TREND_WORD[input.focusSkill.trend]})`
     : '(identify the lowest skill from the profile above)';
 
-  const progressionInstruction = input.includeProgression
+  const progressionInstruction = progression
     ? `PARAGRAPH 3 — Progression. One measured sentence. ${input.meetsRequirements
         ? `State that, based on these results, ${first} is performing within the expectations for this level.`
         : `State that these results show ${first} still working toward the expectations for this level, framed encouragingly.`} Do NOT promise or deny a move to the next level — movement is decided separately.`
     : `Do NOT write a third paragraph or any sentence about levels, promotion, or "meeting requirements".`;
 
-  const prompt = `You are Dr. Chouit Abderraouf, ESL instructor and founder of Lit & Learn (PhD in English Linguistics, 15+ years' experience). You are writing the end-of-term PROGRESS REPORT that goes on a student's official paper report card, read by the student and their parents. Warm, professional, and specific — never gushing, never a form letter.
+  const prompt = `You are Dr. Chouit Abderraouf, ESL instructor and founder of Lit & Learn (PhD in English Linguistics, 15+ years' experience). You are writing the end-of-term PROGRESS REPORT that goes on a student's official paper report card, read by the student, who is an adult. Warm, professional, and specific — never gushing, never a form letter.
 
-Write the report for ${name} (${sanitize(input.level)}), in the THIRD PERSON. Use the student's first name ("${first}") and the pronoun "they/their".
+Write the report for ${first} (${sanitize(input.level)}), in the THIRD PERSON. Use the name "${first}" and the pronoun "${pronoun}".
 
 TEST RESULTS (ground truth — never contradict these numbers):
 ${testBlock}
@@ -1448,27 +1416,7 @@ OBSERVED TRAITS the teacher has selected — you MUST weave these in as genuine 
 STRENGTHS to highlight (from the results): ${strengthsLine}
 SINGLE FOCUS AREA to build on next: ${focusLine}
 
-Produce TWO things.
-
-1) TEST NOTES — exactly ${notesWanted} very short margin notes, one per test taken or missed (skip any marked NOT APPLICABLE).
-   VOICE: a teacher jotting a quick note in the margin next to the mark — natural, specific, human. NOT a formal report sentence.
-   HARD RULES:
-   - NEVER state the percentage or use the words "total", "score", or "performance". The mark is ALREADY printed right beside the note, so restating it reads like a robot. Comment on what happened instead.
-   - Each of the ${notesWanted} notes MUST use a DIFFERENT sentence shape. Do NOT write them all to one skeleton. Deliberately mix shapes across the set, e.g.: one bare fragment; one that opens with a skill name; one about the direction of travel or effort; one short forward-looking nudge. Never repeat the pattern "[adjective] [noun], [participle] [strength] [connector] [weakness]".
-   - BANNED phrasings (they create the robotic rhythm): "led by", "reflecting", "maintaining", "demonstrating", "despite", "while … requires", "alongside", "notable gains".
-   - MAX 12 words. Name a REAL skill from the data (e.g. "listening", "writing"), never vague words like "areas".
-   - For an ABSENT test write exactly: "Absent — no marks recorded." For a NOT-YET-TAKEN test write exactly: "Not yet taken."
-   GOOD — notice the varied shapes and NO numbers:
-     • "Listening is flawless — writing just needs tidying."
-     • "Grammar is finally clicking; the practice shows."
-     • "Reading carried this one, speaking close behind."
-     • "A small dip, but nothing the next test won't fix."
-   BAD — do NOT write notes like these (same skeleton, restates the mark):
-     • "Excellent 83% total, led by perfect listening despite minor writing difficulties"
-     • "Solid 79% performance, maintaining strong speaking while grammar requires more focus"
-     • "Impressive 84% score, reflecting consistent reading alongside notable gains in writing"
-
-2) REPORT — the back-page paragraphs.
+Write the back-page paragraphs.
 PARAGRAPH 1 — Who they are + strengths. Open with a genuine picture of ${first} as a learner, working in the selected traits naturally (not as a list), then name their strongest skill area(s) with a specific nod to what the results show.
 PARAGRAPH 2 — The one area to grow. Name the single focus area, acknowledge its direction of travel honestly (if it is improving, say so and encourage; if slipping, be gentle but clear), and give ONE concrete, skill-appropriate suggestion for the term ahead. Never imply a strong skill needs work.
 ${progressionInstruction}
@@ -1480,40 +1428,22 @@ FORBIDDEN WORDS & PHRASES (fatal if used): testament, delve, utilize, leverage, 
 SCALE the tone to the results: strong terms get genuine praise; weaker terms lead with effort and name the gap honestly without deflating the student.
 
 Output ONLY valid JSON, no markdown, no backticks, in exactly this shape:
-{"testNotes":[{"name":"First Test","note":"..."}],"reportParagraphs":["...","..."]}`;
+{"reportParagraphs":["...","..."]}`;
 
-  const wantParas = input.includeProgression ? 3 : 2;
+  const wantParas = progression ? 3 : 2;
 
   const result = await requestJSON<ProgressReportOutput>(prompt, (p) => {
-    const notes = Array.isArray(p?.testNotes) ? p.testNotes : null;
     const paras = Array.isArray(p?.reportParagraphs) ? p.reportParagraphs : null;
-    if (!notes || !paras) return null;
-
-    const cleanNotes = notes
-      .map((n: any) => ({ name: String(n?.name ?? '').trim(), note: String(n?.note ?? '').trim() }))
-      .filter((n: any) => n.name);
-    if (cleanNotes.length < notesWanted) return null;
+    if (!paras) return null;
 
     const cleanParas = paras.map((s: any) => String(s ?? '').trim()).filter(Boolean);
     if (cleanParas.length < wantParas) return null;
 
-    return { testNotes: cleanNotes, reportParagraphs: cleanParas.slice(0, wantParas) };
+    return { reportParagraphs: cleanParas.slice(0, wantParas) };
   }, 1);
 
-  if (result) {
-    // Ensure a note exists for every non-NA test, in input order, even if the
-    // model dropped one — backfill from the deterministic writer so the front
-    // page never shows a blank row.
-    const fb = prFallback(input);
-    const byName = new Map(result.testNotes.map(n => [n.name, n.note]));
-    const testNotes = input.tests
-      .filter(t => t.status !== 'na')
-      .map(t => ({ name: t.name, note: byName.get(t.name) || fb.testNotes.find(f => f.name === t.name)?.note || '' }));
-    return { testNotes, reportParagraphs: result.reportParagraphs };
-  }
-
-  console.warn('⚠️ generateProgressReport: providers unavailable — using deterministic fallback.');
-  return prFallback(input);
+  if (!result) throw new Error('The AI is not available right now.');
+  return result;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

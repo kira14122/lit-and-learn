@@ -26,6 +26,7 @@ import type { ProgressReportInput } from '../aiGenerator';
 import { C, S as SP, R, T, NUM, btn } from './portalTokens';
 import { buildReport, PASS_MARK, STRUCTURE_COUNT } from './reportEngine';
 import { refineReport } from './reportRefine';
+import { reportName } from './reportEngine';
 import type { Pronoun } from './reportEngine';
 import { IconChevronLeft, IconSparkle, IconRefresh, IconFile, IconSave, IconTrendUp, IconTrendDown } from './portalIcons';
 import { weightFor, isFormative, earnedFor } from './gradingPolicy';
@@ -324,12 +325,14 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
   // refined paths can never be built from different facts.
   const reportInput = () => {
     const skillPct: any = {};
-    readProfile.forEach((sk: any) => { skillPct[sk.key] = sk.avg; });
+    const skillTrend: any = {};
+    readProfile.forEach((sk: any) => { skillPct[sk.key] = sk.avg; skillTrend[sk.key] = sk.trend; });
     return {
       studentName: student.full_name,
       pronoun: pronoun!,
       traits,
       skillPct,
+      skillTrend,
       standing: passStanding,
       missedAllTests,
       attendanceConcern,
@@ -461,16 +464,18 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
   };
 
   const buildInput = (): ProgressReportInput => ({
-    studentName: student.full_name || 'Student',
+    studentName: reportName(student.full_name || 'Student'),
+    pronoun,
     level: shownLevel || '',
     tests: tests.map((t) => ({
       name: t.name,
       weight: t.weight,
       status: t.status,
       mastery: t.status === 'graded' ? Math.round(t.mastery || 0) : undefined,
-      skills: t.status === 'graded' ? t.skills!.map((s) => ({ label: s.label, pct: s.pct })) : undefined,
+      skills: t.status === 'graded' ? t.skills!.flatMap((s) => s.key === 'grammar' && t.gv
+        ? [{ label: 'Grammar', pct: t.gv.grammar }, { label: 'Vocabulary', pct: t.gv.vocab }] : [{ label: s.label, pct: s.pct }]) : undefined,
     })),
-    profile: profile.map((s) => ({ label: s.label, avg: s.avg, trend: s.trend })),
+    profile: readProfile.map((s) => ({ label: s.label, avg: s.avg, trend: s.trend })),
     traits,
     strengths: autoStrengths,
     focusSkill: weakSkill ? { label: weakSkill.label, trend: weakSkill.trend } : null,
@@ -491,7 +496,7 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
       // the model only writes the back-page report, so notes never drift.
     } catch (e) {
       console.error('generateProgressReport failed:', e);
-      showToast('Could not generate the report. Please try again.', 'error');
+      showToast('The AI could not write the report. Try again, or use "Write the report", which needs no AI.', 'error');
     } finally {
       setGenerating(false);
     }
@@ -622,7 +627,7 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
               <div style={{ ...PR.standingRow, borderBottom: `1px solid ${C.lineSoft}`, paddingBottom: SP.md, marginBottom: SP.md }}>
                 <div>
                   <span style={{ ...T.micro, marginBottom: 0 }}>Verdict</span>
-                  <div style={{ ...T.meta, ...NUM, color: C.ink3 }}>{Math.round(passStanding)}% of the whole term</div>
+                  <div style={{ ...T.meta, ...NUM, color: C.ink3 }}>{passStanding < PASS_MARK && Math.round(passStanding) >= PASS_MARK ? (Math.floor(passStanding * 10) / 10).toFixed(1) : Math.round(passStanding)}% of the whole term</div>
                   {tests.some((t) => t.status === 'pending' && t.weight > 0) && <div style={{ ...T.meta, fontSize: 12, color: C.ink3 }}>A test not taken yet counts as 0</div>}
                 </div>
                 <span style={{ ...T.title, color: passStanding >= PASS_MARK ? C.good : C.bad }}>
@@ -670,7 +675,7 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
               </label>
               <label className="pr-chip" style={{ display: 'flex', gap: SP.md, alignItems: 'flex-start', cursor: 'pointer', marginTop: SP.sm, border: 'none', background: 'transparent', padding: 0 }}>
                 <input type="checkbox" checked={effortClause} onChange={e => setEffortClause(e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, accentColor: C.accent }} />
-                <span style={{ ...T.meta, color: C.ink2 }}>Include a line about effort and attitude</span>
+                <span style={{ ...T.meta, color: C.ink2 }}>Include a line about effort and attitude <span style={{ color: C.ink3 }}>(some wordings leave it out)</span></span>
               </label>
             </div>
 

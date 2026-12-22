@@ -843,14 +843,14 @@ export const GradingPortal: React.FC<{
 
   const handleGenerateFeedback = async () => {
     if (!selectedStudent) return;
-    const why = marksProblem();
+    const why = isAbsent || notApplicable ? 'There are no marks to write about.' : marksProblem();
     if (why) { showToast(why, 'error'); return; }
     if (!mayReplaceFeedback('ai')) return;
     const version = formVersion.current, test = assessmentName, textBefore = feedback, who = selectedStudent.full_name;
     setIsGenerating(true);
     try {
       const pm = "Please vary vocabulary and structure. Do not use 'I was particularly impressed'. Be specific about scores.";
-      const draft = await generateStudentFeedback(selectedStudent.full_name, assessmentName, getFormattedScores(), teacherNotes+'\n\n'+pm+insightsForAI(projectedInsights, assessmentName === 'Final Test'));
+      const draft = await generateStudentFeedback(greetingName(selectedStudent.full_name), assessmentName, getFormattedScores(), teacherNotes+'\n\n'+pm+insightsForAI(projectedInsights, assessmentName === 'Final Test'));
       if (formVersion.current !== version || testRef.current !== test) {
         // The teacher moved on while the AI was writing: this text is not for the form now on screen.
         showToast(`The AI draft for ${who} was not used because you moved on.`, 'error');

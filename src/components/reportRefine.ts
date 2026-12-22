@@ -1,5 +1,6 @@
 import type { ReportInput, ReportResult, ReportSkill } from './reportEngine';
-import { REPORT_SKILLS } from './reportEngine';
+import { REPORT_SKILLS, TRAITS, reportName } from './reportEngine';
+import { askAI } from '../aiGenerator';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // refineReport — vary the wording, never the facts.
@@ -17,7 +18,7 @@ import { REPORT_SKILLS } from './reportEngine';
 // facts before it is shown, and anything that fails is discarded in favour of
 // the engine's own text. The teacher is told which one they are looking at.
 //
-// Uses the same ask-gemini edge function the rest of the app calls.
+// Calls the AI the same way as the rest of the app: Gemini first, then Groq.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Two of Raouf's own reports, as the style to match. Real examples beat any
@@ -39,7 +40,7 @@ export interface RefineResult {
 const labelFor = (k: ReportSkill) => REPORT_SKILLS.find(s => s.key === k)?.label || k;
 
 export function buildRefinePrompt(input: ReportInput, plan: ReportResult): string {
-  const first = input.studentName.trim().split(/\s+/)[0];
+  const first = reportName(input.studentName);
   const verdict = `${first} ${plan.passes ? 'meets' : 'does not meet'} the requirements to pass.`;
   return `You are rewriting one end-of-term progress report for an adult English student.
 
@@ -59,6 +60,8 @@ Rules:
 - The LAST sentence must be exactly: ${verdict}
 - Name only the skills listed above, and only on the side they are listed.
 - Do not invent scores, percentages, lesson names, websites, or study advice.
+- ${plan.allStrong ? 'The good skills are excellent.' : 'The good skills are GOOD, not excellent: say "good at", never "excels", "excellent" or "outstanding".'}
+- Use every trait and every skill listed. Do not add other traits or skills, such as pronunciation.
 - Do not add encouragement beyond what the examples show.
 - Vary the sentence construction. Do not copy the examples word for word.
 
@@ -73,7 +76,7 @@ export function validateRefined(
   const t = (text || '').trim();
   if (!t) return { ok: false, reason: 'empty response' };
 
-  const first = input.studentName.trim().split(/\s+/)[0];
+  const first = reportName(input.studentName);
   const verdict = `${first} ${plan.passes ? 'meets' : 'does not meet'} the requirements to pass.`;
   if (!t.endsWith(verdict)) return { ok: false, reason: 'the pass verdict was changed or dropped' };
 
@@ -83,23 +86,53 @@ export function validateRefined(
     return { ok: false, reason: 'contradicts the verdict' };
   }
 
+  // "requirements to pass" only belongs in the last sentence
+  const body = t.slice(0, -verdict.length);
+
   const words = t.split(/\s+/).length;
   if (words < 28 || words > 70) return { ok: false, reason: `length was ${words} words` };
 
-  // a skill must not appear on the wrong side, and must not appear at all if it
-  // was never rated
-  const lower = t.toLowerCase();
+  const lower = body.toLowerCase();
+  const has = (w: string) => new RegExp(`\\b${w}\\b`).test(lower);
+
+  // every rated skill is there, and no other
   const strengthSet = new Set(plan.strengths.map(labelFor));
   const needSet = new Set(plan.needs.map(labelFor));
   for (const s of REPORT_SKILLS) {
-    const mentioned = lower.includes(s.label);
-    if (mentioned && !strengthSet.has(s.label) && !needSet.has(s.label)) {
-      return { ok: false, reason: `mentions ${s.label}, which was not rated` };
+    if (has(s.label) && !strengthSet.has(s.label) && !needSet.has(s.label)) {
+      return { ok: false, reason: `it mentions ${s.label}, which was not rated` };
     }
   }
-  for (const label of needSet) {
-    if (!lower.includes(label)) return { ok: false, reason: `left out ${label}, which needs work` };
+  if (has('pronunciation')) return { ok: false, reason: 'it mentions pronunciation, which was not rated' };
+  for (const label of needSet) if (!has(label)) return { ok: false, reason: `it left out ${label}, which needs work` };
+  for (const label of strengthSet) if (!has(label)) return { ok: false, reason: `it left out ${label}, which is a strength` };
+
+  // and on the right side: read clause by clause, where the clause says plainly
+  // which side it is on
+  for (const c of lower.split(/[.;]|,?\s+\b(?:but|however|though|although|while|whereas)\b/)) {
+    const praise = /\b(excels?|excellent|good at|good in|strong|strengths?|strongest|skilled|solid|assets?|are good)\b/.test(c);
+    const work = /\b(needs? to|must|should|work on|focus on|refine|refining|strengthen\w*|more time|more practice|attention)\b/.test(c);
+    if (praise === work) continue;
+    for (const label of praise ? needSet : strengthSet) {
+      if (new RegExp(`\\b${label}\\b`).test(c)) return { ok: false, reason: `it puts ${label} on the wrong side` };
+    }
   }
+  if (!plan.allStrong && /\b(excels?|excelling|excellent|outstanding|superb)\b/.test(lower)) {
+    return { ok: false, reason: 'it called a good skill excellent' };
+  }
+
+  // the traits you ticked, and only those
+  const chosen = input.traits.map(x => x.toLowerCase());
+  for (const x of chosen) if (!has(x)) return { ok: false, reason: `it left out "${x}"` };
+  for (const x of TRAITS) if (has(x) && !chosen.includes(x)) return { ok: false, reason: `it added "${x}"` };
+
+  // attendance, missed tests, pronoun
+  const attendance = /\battendance\b/.test(lower);
+  if (input.attendanceConcern && !attendance) return { ok: false, reason: 'it left out attendance' };
+  if (attendance && !input.attendanceConcern && !input.missedAllTests) return { ok: false, reason: 'it added attendance' };
+  if (input.missedAllTests && !/\bmiss/.test(lower)) return { ok: false, reason: 'it left out the missed tests' };
+  const wrong = { she: /\b(he|him|his)\b/, he: /\b(she|her|hers)\b/, they: /\b(he|him|his|she|her|hers)\b/ }[input.pronoun || 'they'];
+  if (wrong.test(lower)) return { ok: false, reason: 'it used the wrong pronoun' };
 
   // invented specifics: numbers, percentages, web addresses
   if (/\d/.test(t)) return { ok: false, reason: 'added numbers' };
@@ -111,25 +144,14 @@ export function validateRefined(
 export async function refineReport(
   input: ReportInput, plan: ReportResult,
 ): Promise<RefineResult> {
-  // Same source as aiGenerator, so there is one place these are configured.
-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const anonKey     = import.meta.env.VITE_SUPABASE_ANON_KEY;
-  if (!supabaseUrl || !anonKey) {
-    return { text: plan.text, usedAI: false, reason: 'Supabase keys are not configured' };
-  }
   try {
-    const res = await fetch(`${supabaseUrl}/functions/v1/ask-gemini`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${anonKey}` },
-      body: JSON.stringify({ prompt: buildRefinePrompt(input, plan) }),
-    });
-    if (!res.ok) return { text: plan.text, usedAI: false, reason: `the service returned ${res.status}` };
-    const data = await res.json();
-    const raw: string = (data?.text || '').trim().replace(/^["']|["']$/g, '');
+    const answer = await askAI(buildRefinePrompt(input, plan));
+    if (!answer) return { text: plan.text, usedAI: false, reason: 'the AI is not available right now' };
+    const raw = answer.replace(/\s+/g, ' ').trim().replace(/^["']|["']$/g, '');
 
     const check = validateRefined(raw, input, plan);
-    if (!check.ok) return { text: plan.text, usedAI: false, reason: check.reason };
-    return { text: raw.replace(/\s+/g, ' '), usedAI: true };
+    if (check.ok === false) return { text: plan.text, usedAI: false, reason: check.reason };
+    return { text: raw, usedAI: true };
   } catch (e: any) {
     return { text: plan.text, usedAI: false, reason: e?.message || 'the request failed' };
   }

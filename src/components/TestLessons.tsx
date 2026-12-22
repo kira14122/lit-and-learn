@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { LessonKey } from './feedbackEngine';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -125,14 +125,26 @@ export function TestLessons({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Saving writes all six lists, so it stays off unless they were really loaded:
+  // saving after a failed load would replace the recorded lessons with nothing.
+  const [loaded, setLoaded] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [askClose, setAskClose] = useState(false);
+  const saved = useRef('{}');                       // the lists as last loaded
+  const dirty = loaded && JSON.stringify(map) !== saved.current;
+  const close = () => { if (dirty && !askClose) setAskClose(true); else onClose(); };
+  useEffect(() => { setAskClose(false); }, [map, open]);
+  // The portal passes a new getSupabase on every render. Kept in a ref so that a
+  // re-render cannot reload the lists over what is being typed.
+  const getSupabaseRef = useRef(getSupabase); getSupabaseRef.current = getSupabase;
 
   useEffect(() => {
     if (!open || !courseLevel) return;
     let cancelled = false;
     (async () => {
-      setLoading(true); setError(null);
+      setLoading(true); setError(null); setLoaded(false); setMap({});
       try {
-        const supabase = await getSupabase();
+        const supabase = await getSupabaseRef.current();
         const { data, error } = await supabase
           .from('test_lessons').select('skill,lessons')
           .eq('teacher_email', teacherEmail).eq('term', term)
@@ -141,7 +153,8 @@ export function TestLessons({
         if (cancelled) return;
         const next: LessonMap = {};
         (data || []).forEach((r: any) => { next[r.skill as LessonKey] = r.lessons || []; });
-        setMap(next);
+        saved.current = JSON.stringify(next);
+        setMap(next); setLoaded(true);
       } catch (e: any) {
         if (!cancelled) setError(e?.message || 'Could not load the lessons for this test.');
       } finally {
@@ -149,7 +162,7 @@ export function TestLessons({
       }
     })();
     return () => { cancelled = true; };
-  }, [open, term, courseLevel, assessmentName, teacherEmail, getSupabase]);
+  }, [open, term, courseLevel, assessmentName, teacherEmail, reload]);
 
   const setLesson = (skill: LessonKey, i: number, v: string) =>
     setMap(m => { const list = [...(m[skill] || [])]; list[i] = v; return { ...m, [skill]: list }; });
@@ -159,6 +172,7 @@ export function TestLessons({
     setMap(m => ({ ...m, [skill]: (m[skill] || []).filter((_, x) => x !== i) }));
 
   const save = async () => {
+    if (!loaded) return;
     setSaving(true); setError(null);
     try {
       const supabase = await getSupabase();
@@ -166,7 +180,7 @@ export function TestLessons({
       const rows = SECTIONS.map(s => ({
         teacher_email: teacherEmail, term, course_level: courseLevel,
         assessment_name: assessmentName, skill: s.key,
-        lessons: (map[s.key] || []).map(l => l.trim()).filter(Boolean),
+        lessons: Array.from(new Set((map[s.key] || []).map(l => l.trim()).filter(Boolean))),
       }));
       const { error } = await supabase.from('test_lessons')
         .upsert(rows, { onConflict: 'teacher_email,term,course_level,assessment_name,skill' });
@@ -191,7 +205,7 @@ export function TestLessons({
   const total = SECTIONS.reduce((n, s) => n + (map[s.key] || []).filter(l => l.trim()).length, 0);
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(27,31,59,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', zIndex: 60 }}>
+    <div onClick={close} style={{ position: 'fixed', inset: 0, background: 'rgba(27,31,59,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', zIndex: 60 }}>
       <div onClick={e => e.stopPropagation()} style={{ background: K.paper, borderRadius: '18px', width: 'min(720px, 100%)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', boxShadow: '0 24px 64px -16px rgba(27,31,59,0.45)' }}>
 
         <div style={{ padding: '20px 24px', borderBottom: `1px solid ${K.line}` }}>
@@ -208,6 +222,8 @@ export function TestLessons({
         <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1 }}>
           {loading ? (
             <div style={{ color: K.ink3, fontSize: '14px' }}>Loading…</div>
+          ) : !loaded ? (
+            <div style={{ color: K.ink3, fontSize: '14px' }}>The lessons did not load, so they cannot be edited yet.</div>
           ) : SECTIONS.map(s => {
             const list = map[s.key] || [];
             return (
@@ -269,8 +285,9 @@ export function TestLessons({
         <div style={{ padding: '16px 24px', borderTop: `1px solid ${K.line}`, background: K.sunken, display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           {error && <span style={{ color: K.red, fontSize: '13px', flex: 1 }}>{error}</span>}
           {!error && <span style={{ color: K.ink3, fontSize: '13px', flex: 1 }}>{total} lesson{total === 1 ? '' : 's'} recorded</span>}
-          <button onClick={onClose} style={btn('default')}>Cancel</button>
-          <button onClick={save} disabled={saving || loading} style={btn('primary', saving ? { opacity: 0.6, cursor: 'wait' } : undefined)}>
+          {!loaded && !loading && <button onClick={() => setReload(n => n + 1)} style={btn('default')}>Try again</button>}
+          <button onClick={close} style={btn('default', askClose ? { color: K.red } : undefined)}>{askClose ? 'Discard your changes?' : 'Cancel'}</button>
+          <button onClick={save} disabled={saving || !loaded} style={btn('primary', saving || !loaded ? { opacity: 0.6, cursor: 'wait' } : undefined)}>
             {saving ? 'Saving…' : 'Save lessons'}
           </button>
         </div>

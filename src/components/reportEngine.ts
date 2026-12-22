@@ -39,6 +39,8 @@
 // the "grade so far" the portal shows, which divides by the tests taken.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { greetingName } from './emailTemplate';
+
 export type Pronoun = 'she' | 'he' | 'they';
 // Grammar & Vocab is one exam part, but a report reads better — and is more
 // accurate — when a student strong in vocabulary and weak in grammar is told
@@ -73,6 +75,7 @@ export interface ReportInput {
   traits: string[];                          // ticked by the teacher
   skillPct: Partial<Record<ReportSkill, number>>;  // term average per skill, 0–100
   standing: number;                          // weighted over the whole term, 0–100
+  skillTrend?: Partial<Record<ReportSkill, 'up' | 'down' | 'flat'>>; // first test to last; "improving" is only said when it is true
   missedAllTests?: boolean;
   attendanceConcern?: boolean;
   effortClause?: boolean;                    // the optional second half of sentence one
@@ -126,25 +129,34 @@ export interface ReportResult {
   needs: ReportSkill[];
   words: number;
   missingPronoun: boolean;
+  allStrong: boolean;     // every strength is at the "excels at" level
   structure: string;      // which shape was used, shown in the UI
 }
 
+// The name a report uses: "CAMILA LASCANO" -> "Camila", "Dr Chouit" -> "Dr Chouit".
+export const reportName = (full: string): string => greetingName(full);
+
 export function buildReport(input: ReportInput): ReportResult {
   const {
-    studentName, pronoun, traits, skillPct, standing,
-    missedAllTests, attendanceConcern, effortClause, variant,
+    studentName, pronoun, traits, skillPct, skillTrend, standing,
+    missedAllTests, attendanceConcern, variant,
   } = input;
+  // Someone who sat no test is not praised for approaching every class with care.
+  const effortClause = input.effortClause && !missedAllTests;
 
   const p: Pronoun = pronoun || 'they';
-  const name = studentName.trim().split(/\s+/)[0] || studentName;
+  const name = reportName(studentName);
   const passes = standing >= PASS_MARK;
 
   const rated = REPORT_SKILLS
-    .filter(s => typeof skillPct[s.key] === 'number')
+    .filter(s => !missedAllTests && typeof skillPct[s.key] === 'number') // no tests, so nothing to rate
     .map(s => ({ ...s, pct: skillPct[s.key] as number }));
   const strengths = rated.filter(s => s.pct >= GOOD);
   const needs     = rated.filter(s => s.pct <  GOOD);
   const allStrong = strengths.length > 1 && strengths.every(s => s.pct >= STRONG);
+
+  const allExcellent = strengths.length > 0 && strengths.every(s => s.pct >= STRONG);
+  const allRising    = strengths.length > 0 && strengths.every(s => skillTrend?.[s.key] === 'up');
 
   const sLabels = list(strengths.map(s => s.label));
   const nLabels = list(needs.map(s => s.label));
@@ -197,7 +209,7 @@ export function buildReport(input: ReportInput): ReportResult {
     parts.push(effortClause ? openWho : openPlain);
     if (strengths.length) parts.push(`${subj(p)} ${strongVerb} ${sLabels} tasks.`);
     if (needs.length) {
-      parts.push(`However, ${low(p)} ${needLead} ${poss(p)} ${nLabels} skills${attendTail} more.`);
+      parts.push(`However, ${low(p)} ${needLead} ${poss(p)} ${nLabels} skills${attendTail || ' more'}.`);
       needsDone = true;
     }
 
@@ -213,7 +225,7 @@ export function buildReport(input: ReportInput): ReportResult {
   } else if (idx === 4) {                   // Donela: "Her X skills are excellent"
     structure = 'skills are excellent';
     parts.push(openPlain);
-    if (strengths.length) parts.push(`${Poss(p)} ${sLabels} skills are excellent.`);
+    if (strengths.length) parts.push(`${Poss(p)} ${sLabels} skills are ${allExcellent ? 'excellent' : 'good'}.`);
     if (needs.length) { parts.push(needSentence(subj(p))); needsDone = true; }
 
   } else if (idx === 5) {                   // Catherine: the name repeats
@@ -226,10 +238,10 @@ export function buildReport(input: ReportInput): ReportResult {
     structure = 'improving, but';
     parts.push(openPlain);
     if (strengths.length && needs.length) {
-      parts.push(`${Poss(p)} ${sLabels} skills are improving, but ${low(p)} ${sVerb(p, 'need')} to dedicate more time to strengthening ${poss(p)} other skills, mainly ${nLabels}${attendTail}.`);
+      parts.push(`${Poss(p)} ${sLabels} skills are ${allRising ? 'improving' : 'good'}, but ${low(p)} ${sVerb(p, 'need')} to dedicate more time to strengthening ${poss(p)} other skills, mainly ${nLabels}${attendTail ? ',' + attendTail : ''}.`);
       needsDone = true;
     } else if (strengths.length) {
-      parts.push(`${Poss(p)} ${sLabels} skills are improving.`);
+      parts.push(`${Poss(p)} ${sLabels} skills are ${allRising ? 'improving' : 'good'}.`);
     }
 
   } else {                                  // Maria: traits split over two sentences
@@ -246,7 +258,7 @@ export function buildReport(input: ReportInput): ReportResult {
 
   if (missedAllTests) {
     parts.push(`${subj(p)} ${sVerb(p, 'need')} to improve ${poss(p)} attendance, as ${low(p)} ${has(p)} missed ${poss(p)} tests.`);
-  } else if (attendanceConcern && !attendTail) {
+  } else if (attendanceConcern && !needs.length) { // with needs, it is already in that sentence
     parts.push(`${subj(p)} also ${sVerb(p, 'need')} to improve ${poss(p)} attendance.`);
   }
 
@@ -259,6 +271,7 @@ export function buildReport(input: ReportInput): ReportResult {
     needs: needs.map(s => s.key),
     words: text.split(/\s+/).length,
     missingPronoun: !pronoun,
+    allStrong: allExcellent,
     structure,
   };
 }
