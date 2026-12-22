@@ -48,6 +48,17 @@ const teamStats = (players: any[], team: Team) => {
 };
 
 const isTeamMode = (mode?: string | null) => !!mode && mode !== 'standard';
+
+// Teams by join order: 1st Blue, 2nd Red, 3rd Blue... Every phone and this screen
+// work it out the same way from the same list, so the teams are always even (at
+// most one apart) and everyone agrees, even when a whole class joins at once.
+// The same rule is in LivePlayer.tsx: change both together.
+const teamsByJoinOrder = (rows: { id: any; created_at?: string | null }[]) => {
+  const order = [...rows].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id).localeCompare(String(b.id)));
+  const map = new Map<string, Team>();
+  order.forEach((r, i) => map.set(String(r.id), i % 2 === 0 ? 'blue' : 'red'));
+  return map;
+};
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -81,7 +92,7 @@ export const LiveArena: React.FC<Props> = ({ showToast }) => {
 
   // Game
   const [session, setSession]   = useState<any | null>(null);
-  const [players, setPlayers]   = useState<any[]>([]);
+  const [rawPlayers, setPlayers] = useState<any[]>([]);
   const [busy, setBusy]         = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -221,6 +232,10 @@ export const LiveArena: React.FC<Props> = ({ showToast }) => {
   const newGame = () => { setSession(null); setPlayers([]); };
 
   // ── Derived ────────────────────────────────────────────────────────────────
+  const players = useMemo(() => {
+    const teamOf = teamsByJoinOrder(rawPlayers);
+    return rawPlayers.map(p => ({ ...p, team: teamOf.get(String(p.id)) }));
+  }, [rawPlayers]);
   const ranked   = useMemo(() => rankPlayers(players), [players]);
   const teams    = isTeamMode(session?.game_mode);
   const blue     = teamStats(players, 'blue');

@@ -56,6 +56,14 @@ const runWrite = async (fn: () => any, attempts = 3): Promise<boolean> => {
   return false;
 };
 
+// Teams by join order: 1st Blue, 2nd Red, 3rd Blue... The teacher's screen uses
+// the same rule (LiveArena.tsx), so the phone and the board always agree.
+const teamByJoinOrder = (rows: { id: any; created_at?: string | null }[], myId: string): 'blue' | 'red' | null => {
+  const order = [...rows].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id).localeCompare(String(b.id)));
+  const i = order.findIndex(r => String(r.id) === String(myId));
+  return i === -1 ? null : i % 2 === 0 ? 'blue' : 'red';
+};
+
 const loadSaved = (): { pin: string; nickname: string } | null => {
   try { const v = JSON.parse(localStorage.getItem(SAVED_KEY) || 'null'); return v && v.pin && v.nickname ? v : null; }
   catch { return null; }
@@ -136,6 +144,7 @@ export const LivePlayer: React.FC = () => {
         const { data } = await supabase.from('live_sessions').select('*').eq('id', session.id).limit(1);
         const fresh = data && data[0];
         if (fresh) setSession((prev: any) => prev && prev.status !== fresh.status ? { ...prev, ...fresh } : prev);
+        if (participantId && session.game_mode !== 'standard') refreshTeam(session.id, participantId);
       } catch { /* try again next time */ }
     };
     const id = window.setInterval(check, POLL_MS);
@@ -143,7 +152,12 @@ export const LivePlayer: React.FC = () => {
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', check);
     return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('online', check); };
-  }, [session?.id, session?.status]);
+  }, [session?.id, session?.status, participantId]);
+
+  // When the game starts, everyone has joined: check the team one more time
+  useEffect(() => {
+    if (session?.status === 'active' && participantId && session.game_mode !== 'standard') refreshTeam(session.id, participantId);
+  }, [session?.status, participantId]);
 
   // ── Load the questions when the game starts ────────────────────────────────
   useEffect(() => {
@@ -278,6 +292,21 @@ export const LivePlayer: React.FC = () => {
     return () => { window.removeEventListener('online', retry); document.removeEventListener('visibilitychange', retry); window.clearInterval(id); };
   }, [participantId]);
 
+  // Works out this phone's team from the join order, and saves it to the row so
+  // the database matches what the board shows.
+  const refreshTeam = async (sessionId: string, myId: string) => {
+    try {
+      const supabase = getSupabaseClient('');
+      const { data } = await supabase.from('live_participants').select('id, created_at, team').eq('session_id', sessionId);
+      if (!data) return;
+      const t = teamByJoinOrder(data, myId);
+      if (!t) return;
+      setTeam(t);
+      const mine = data.find((r: any) => String(r.id) === String(myId));
+      if (mine && mine.team !== t) runWrite(() => supabase.from('live_participants').update({ team: t }).eq('id', myId));
+    } catch { /* the next check will try again */ }
+  };
+
   // FIX 7: restore position together with the counters, so a rejoin never
   // replays the quiz on top of the old score. Every mode now resumes the
   // player's own position.
@@ -333,11 +362,8 @@ export const LivePlayer: React.FC = () => {
       if (existingPlayer) {
         resumePlayer(existingPlayer);
       } else {
-        // Join the smaller team, so the teams stay even
-        const { data: teamRows } = await supabase.from('live_participants').select('team').eq('session_id', sessionData.id);
-        const blues = (teamRows || []).filter((r: any) => r.team === 'blue').length;
-        const reds = (teamRows || []).filter((r: any) => r.team === 'red').length;
-        const assignedTeam = blues <= reds ? 'blue' : 'red';
+        // A first guess only: the real team comes from the join order (refreshTeam below)
+        const assignedTeam = 'blue';
 
         const { data: participantData, error: participantError } = await supabase.from('live_participants')
           .insert([{ session_id: sessionData.id, nickname: cleanNickname, team: assignedTeam, answered_count: 0 }])
@@ -356,6 +382,9 @@ export const LivePlayer: React.FC = () => {
           setCurrentQuestionIndex(0);
         }
       }
+
+      const myRow = existingPlayer || (await findPlayer(supabase, sessionData.id, cleanNickname));
+      if (myRow) await refreshTeam(sessionData.id, myRow.id);
 
       save(cleanPin, cleanNickname);
       setNickname(cleanNickname);
