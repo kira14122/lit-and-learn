@@ -105,6 +105,16 @@ const fmtTimeOfDay = (iso: string | null): string => {
   return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 };
 
+// Supabase returns a failed write as { error } instead of throwing it, and a
+// write the security rules refuse as no error and no rows. Every write goes
+// through one of these, so a failure can never be reported as a success.
+const okWrite = async (q: any): Promise<any[]> => {
+  const { data, error } = await q.select('id');
+  if (error) throw error;
+  return data || [];
+};
+const mustWrite = async (q: any) => { if (!(await okWrite(q)).length) throw new Error('Nothing was saved'); };
+
 // ──────────────────────────────────────────────────────────────────────────
 // Component
 // ──────────────────────────────────────────────────────────────────────────
@@ -190,12 +200,15 @@ export const ExamMode: React.FC = () => {
     finally { setIsLoadingList(false); }
   };
 
+  // The exam on screen, so a slow reply for another exam is ignored.
+  const queueIdRef = useRef<string | null>(null);
+  queueIdRef.current = queue?.id ?? null;
   const fetchEntries = async (queueId: string) => {
     try {
       const db = await getDb();
       const { data, error } = await db.from('exam_queue_entries').select('*').eq('queue_id', queueId).order('joined_at', { ascending: true });
       if (error) throw error;
-      setEntries((data as ExamEntry[]) || []);
+      if (queueIdRef.current === queueId) setEntries((data as ExamEntry[]) || []);
     } catch { showToast('Failed to load check-ins.', 'error'); }
   };
 
@@ -224,9 +237,12 @@ export const ExamMode: React.FC = () => {
   useEffect(() => {
     if (!queue) { setEntries([]); return; }
     let channel: any;
+    let left = false;
+    setEntries([]);
     const setup = async () => {
       const db = await getDb();
       await fetchEntries(queue.id);
+      if (left) return; // the exam was closed while loading
       channel = db.channel(`exam_${queue.id}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'exam_queue_entries', filter: `queue_id=eq.${queue.id}` }, () => {
           fetchEntries(queue.id);
@@ -237,7 +253,7 @@ export const ExamMode: React.FC = () => {
         .subscribe();
     };
     setup();
-    return () => { if (channel) channel.unsubscribe(); };
+    return () => { left = true; if (channel) channel.unsubscribe(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queue?.id]);
 
@@ -424,7 +440,7 @@ export const ExamMode: React.FC = () => {
     setQueue({ ...queue, display_mode: mode });
     try {
       const db = await getDb();
-      await db.from('exam_queues').update({ display_mode: mode }).eq('id', queue.id);
+      await mustWrite(db.from('exam_queues').update({ display_mode: mode }).eq('id', queue.id));
     } catch { showToast('Failed to switch the screen.', 'error'); refreshQueueRow(queue.id); }
   };
 
@@ -434,7 +450,7 @@ export const ExamMode: React.FC = () => {
     setQueue({ ...queue, is_open: next });
     try {
       const db = await getDb();
-      await db.from('exam_queues').update({ is_open: next }).eq('id', queue.id);
+      await mustWrite(db.from('exam_queues').update({ is_open: next }).eq('id', queue.id));
       showToast(next ? 'Check-in re-opened.' : 'Check-in closed.', 'success');
     } catch { showToast('Failed to update check-in.', 'error'); refreshQueueRow(queue.id); }
   };
@@ -445,11 +461,11 @@ export const ExamMode: React.FC = () => {
     try {
       const db = await getDb();
       // current speaker (if any) -> done
-      await db.from('exam_queue_entries').update({ status: 'done' }).eq('queue_id', queue.id).eq('status', 'speaking');
+      await okWrite(db.from('exam_queue_entries').update({ status: 'done' }).eq('queue_id', queue.id).eq('status', 'speaking'));
       // this entry -> speaking
-      await db.from('exam_queue_entries').update({ status: 'speaking', called_at: new Date().toISOString() }).eq('id', entry.id);
+      await mustWrite(db.from('exam_queue_entries').update({ status: 'speaking', called_at: new Date().toISOString() }).eq('id', entry.id));
       // queue points at the new speaker and flips the projector to Speaking view
-      await db.from('exam_queues').update({ current_entry_id: entry.id, display_mode: 'speaking' }).eq('id', queue.id);
+      await mustWrite(db.from('exam_queues').update({ current_entry_id: entry.id, display_mode: 'speaking' }).eq('id', queue.id));
       setQueue({ ...queue, current_entry_id: entry.id, display_mode: 'speaking' });
       await fetchEntries(queue.id);
       openScoring(entry); // panel opens on call (timer waits for you to press Start)
@@ -465,9 +481,9 @@ export const ExamMode: React.FC = () => {
     if (!queue) return;
     try {
       const db = await getDb();
-      await db.from('exam_queue_entries').update({ status: 'done' }).eq('id', entry.id);
+      await mustWrite(db.from('exam_queue_entries').update({ status: 'done' }).eq('id', entry.id));
       if (queue.current_entry_id === entry.id) {
-        await db.from('exam_queues').update({ current_entry_id: null }).eq('id', queue.id);
+        await mustWrite(db.from('exam_queues').update({ current_entry_id: null }).eq('id', queue.id));
         setQueue({ ...queue, current_entry_id: null });
       }
       await fetchEntries(queue.id);
@@ -478,9 +494,9 @@ export const ExamMode: React.FC = () => {
     if (!queue) return;
     try {
       const db = await getDb();
-      await db.from('exam_queue_entries').update({ status: 'no_show' }).eq('id', entry.id);
+      await mustWrite(db.from('exam_queue_entries').update({ status: 'no_show' }).eq('id', entry.id));
       if (queue.current_entry_id === entry.id) {
-        await db.from('exam_queues').update({ current_entry_id: null }).eq('id', queue.id);
+        await mustWrite(db.from('exam_queues').update({ current_entry_id: null }).eq('id', queue.id));
         setQueue({ ...queue, current_entry_id: null });
       }
       await fetchEntries(queue.id);
@@ -492,7 +508,7 @@ export const ExamMode: React.FC = () => {
     if (!queue) return;
     try {
       const db = await getDb();
-      await db.from('exam_queue_entries').update({ status: 'waiting', called_at: null, joined_at: new Date().toISOString() }).eq('id', entry.id);
+      await mustWrite(db.from('exam_queue_entries').update({ status: 'waiting', called_at: null, joined_at: new Date().toISOString() }).eq('id', entry.id));
       await fetchEntries(queue.id);
       showToast(`${entry.name} moved to the back.`, 'success');
     } catch { showToast('Failed to re-queue.', 'error'); }
@@ -502,7 +518,7 @@ export const ExamMode: React.FC = () => {
     if (!queue) return;
     try {
       const db = await getDb();
-      await db.from('exam_queue_entries').update({ self_added: false }).eq('id', entry.id);
+      await mustWrite(db.from('exam_queue_entries').update({ self_added: false }).eq('id', entry.id));
       await fetchEntries(queue.id);
     } catch { showToast('Failed to approve.', 'error'); }
   };
@@ -511,7 +527,7 @@ export const ExamMode: React.FC = () => {
     if (!queue) return;
     try {
       const db = await getDb();
-      await db.from('exam_queue_entries').delete().eq('id', entry.id);
+      await mustWrite(db.from('exam_queue_entries').delete().eq('id', entry.id));
       await fetchEntries(queue.id);
     } catch { showToast('Failed to remove.', 'error'); }
   };
@@ -546,6 +562,7 @@ export const ExamMode: React.FC = () => {
 
   const saveScore = async (finish: boolean) => {
     if (!queue || !scoringId) return;
+    if ([sFluency, sGrammar, sVocab, sPron, sTask].some(v => v !== '' && Number(v) > perSkill)) { showToast(`Each skill is out of ${perSkill}. Correct the mark in red.`, 'error'); return; }
     setIsSavingScore(true);
     try {
       const db = await getDb();
@@ -561,15 +578,15 @@ export const ExamMode: React.FC = () => {
         scored_at: new Date().toISOString(),
       };
       if (finish) payload.status = 'done';
-      await db.from('exam_queue_entries').update(payload).eq('id', scoringId);
+      await mustWrite(db.from('exam_queue_entries').update(payload).eq('id', scoringId));
       if (finish && queue.current_entry_id === scoringId) {
-        await db.from('exam_queues').update({ current_entry_id: null }).eq('id', queue.id);
+        await mustWrite(db.from('exam_queues').update({ current_entry_id: null }).eq('id', queue.id));
         setQueue({ ...queue, current_entry_id: null });
       }
       await fetchEntries(queue.id);
       showToast(finish ? 'Scores saved · student finished.' : 'Scores saved.', 'success');
       if (finish) closeScoring();
-    } catch { showToast('Failed to save scores.', 'error'); }
+    } catch { showToast('The scores were NOT saved. Check the connection and press Save again.', 'error'); }
     finally { setIsSavingScore(false); }
   };
 
@@ -777,7 +794,7 @@ export const ExamMode: React.FC = () => {
     const id = deleteId; setDeleteId(null);
     try {
       const db = await getDb();
-      await db.from('exam_queues').delete().eq('id', id);
+      await mustWrite(db.from('exam_queues').delete().eq('id', id));
       setQueues(prev => prev.filter(q => q.id !== id));
       if (queue?.id === id) setQueue(null);
       showToast('Exam deleted.', 'success');
@@ -919,10 +936,10 @@ export const ExamMode: React.FC = () => {
                           let n = Number(raw);
                           if (Number.isNaN(n)) return;
                           if (n < 0) n = 0;
-                          if (n > perSkill) n = perSkill;
+                          // kept as typed and shown in red: 15 for 1.5 must not become full marks
                           setter(n);
                         }}
-                        style={{ width: '64px', padding: '7px 4px', borderRadius: '9px', border: '2px solid #E2E8F0', textAlign: 'center', fontSize: '1.1rem', fontWeight: 800, color: '#0F172A', outline: 'none', background: '#fff' }}
+                        style={{ width: '64px', padding: '7px 4px', borderRadius: '9px', border: `2px solid ${val !== '' && Number(val) > perSkill ? '#DC2626' : '#E2E8F0'}`, textAlign: 'center', fontSize: '1.1rem', fontWeight: 800, color: '#0F172A', outline: 'none', background: val !== '' && Number(val) > perSkill ? '#FEF2F2' : '#fff' }}
                       />
                       <span style={{ color: '#94A3B8', fontWeight: 400, fontSize: '0.85rem', whiteSpace: 'nowrap' }}>/ {perSkill}</span>
                     </div>
