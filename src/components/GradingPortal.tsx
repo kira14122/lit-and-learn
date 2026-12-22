@@ -19,17 +19,6 @@ const IconArchive   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fil
 const IconRestore   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 14 4 9 9 4"></polyline><path d="M4 9h11a5 5 0 0 1 0 10h-5"></path></svg>);
 const IconSave     = () => (<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8M7 3v5h8"></path></svg>);
 
-// Format a duration stored in seconds as "Xm YYs" (or "Ys" under a minute).
-// e.g. 90 -> "1m 30s", 65 -> "1m 05s", 45 -> "45s". The stored value keeps its
-// decimal for tie-breaking; we only round for display here.
-const formatTime = (totalSeconds: any): string => {
-  if (totalSeconds == null || isNaN(Number(totalSeconds))) return '0s';
-  const s = Math.round(Number(totalSeconds));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return m > 0 ? `${m}m ${String(rem).padStart(2, '0')}s` : `${rem}s`;
-};
-
 // The usual total for each test. Used when the test changes and after an edit.
 const DEFAULT_MAX: Record<string,string> = { 'First Test':'50', 'Midterm':'100', 'Third Test':'100', 'Final Test':'100' };
 
@@ -1509,8 +1498,8 @@ export const GradingPortal: React.FC<{
                                             </div>
                                           )}
                                           <div style={{marginTop:'18px',background:'#F7F8FD',borderRadius:'13px',padding:'13px 16px',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
-                                            <span style={{fontSize:'0.85rem',fontWeight:'500',color:'#5A6180'}}>Total: {calculateTotals().totalPoints} / {maxPoints} pts</span>
-                                            <span style={{fontSize:'1rem',fontWeight:'700',color:formative?'#5A6180':'#0E9F6E'}}>{formative?'Formative · no grade weight':`Earns: ${calculateTotals().earnedWeight.toFixed(1)}% / ${assessmentWeight}%`}</span>
+                                            <span style={{fontSize:'0.85rem',fontWeight:'500',color:'#5A6180'}}>Total: {overMax.length ? '—' : calculateTotals().totalPoints} / {maxPoints} pts</span>
+                                            <span style={{fontSize:'1rem',fontWeight:'700',color:formative||overMax.length?'#5A6180':'#0E9F6E'}}>{formative?'Formative · no grade weight':overMax.length?`Earns: — / ${assessmentWeight}%`:`Earns: ${calculateTotals().earnedWeight.toFixed(1)}% / ${assessmentWeight}%`}</span>
                                           </div>
                                         </div>
                                         )}
