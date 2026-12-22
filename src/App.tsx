@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { BrowserRouter as Router, Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { client, urlFor } from './sanityClient';
 import { VocabVault } from './components/VocabVault';
@@ -78,12 +78,15 @@ const filterDictionaryByLevel = (dict: Record<string, any>, reviewLevel: any) =>
   return out;
 };
 
+// Reads something saved on this device. A damaged or half-written value (it
+// happens) is ignored instead of crashing the whole site on load.
+const readSaved = (key: string): any => {
+  try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : null; }
+  catch { return null; }
+};
+
 // --- 1. SLEEK SVG ICONS ---
-const IconBeginner = ({ size = 28 }) => (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="14" width="4" height="6" rx="2" fill="currentColor"/><rect x="10" y="10" width="4" height="10" rx="2" strokeOpacity="0.2"/><rect x="16" y="6" width="4" height="14" rx="2" strokeOpacity="0.2"/></svg>);
-const IconIntermediate = ({ size = 28 }) => (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="14" width="4" height="6" rx="2" fill="currentColor"/><rect x="10" y="10" width="4" height="10" rx="2" fill="currentColor"/><rect x="16" y="6" width="4" height="14" rx="2" strokeOpacity="0.2"/></svg>);
-const IconAdvanced = ({ size = 28 }) => (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="14" width="4" height="6" rx="2" fill="currentColor"/><rect x="10" y="10" width="4" height="10" rx="2" fill="currentColor"/><rect x="16" y="6" width="4" height="14" fill="currentColor"/></svg>);
 const IconSearch = ({ size = 20 }) => (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>);
-const IconQuiz = ({ size = 20 }) => (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>);
 const IconLock = ({ size = 20 }) => (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>);
 const IconCheck = ({ size = 20 }) => (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>);
 const IconTarget = ({ size = 20 }) => (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>);
@@ -93,15 +96,7 @@ const IconAudio = () => (<svg width="48" height="48" viewBox="0 0 24 24" fill="n
 const IconLibrary = () => (<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#10B981" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>);
 const IconFlashcard = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" ry="2"/><path d="M7 15h10"/></svg>);
 
-const BackButton = ({ onClick, text }: { onClick: () => void, text: string }) => (
-  <button onClick={onClick} className="back-btn" style={{ background: '#ffffff', color: '#4F46E5', border: '1px solid #E2E8F0', padding: '12px 24px', borderRadius: '9999px', fontWeight: '600', fontSize: '1rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px', transition: 'all 0.2s', boxShadow: '0 4px 10px rgba(0,0,0,0.02)' }}>
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-    {text}
-  </button>
-);
-
 // --- 2. CONSTANTS & STYLES ---
-const LEVELS = [ { name: "Beginner", icon: <IconBeginner />, subLevels: ["Level 1", "Level 2", "Level 3"] }, { name: "Intermediate", icon: <IconIntermediate />, subLevels: ["Level 4", "Level 5", "Level 6"] }, { name: "Advanced", icon: <IconAdvanced />, subLevels: ["Level 7", "Level 8", "Business English"] } ];
 
 // Writing Lab launch framing. The "NEW" nav badge and the "Just launched" pill on the
 // featured card disappear automatically on this date — no code change needed later.
@@ -185,8 +180,6 @@ function LitAndLearnMain() {
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
   const [officialGrades, setOfficialGrades] = useState<any[]>([]); 
   const [openFeedbackIdx, setOpenFeedbackIdx] = useState<number | null>(null);
-  const [unitMetadataList, setUnitMetadataList] = useState<any[]>([]);
-  const [publishedAssessments, setPublishedAssessments] = useState<any[]>([]);
 
   const [resources, setResources] = useState<any[]>([]);
   const [interactiveLessons, setInteractiveLessons] = useState<any[]>([]);
@@ -195,10 +188,7 @@ function LitAndLearnMain() {
   const [searchTerm, setSearchTerm] = useState('');
   const [processingWords, setProcessingWords] = useState<Record<string, boolean>>({});
 
-  const [selectedBook, setSelectedBook] = useState<any | null>(() => {
-    const saved = localStorage.getItem('ll_book');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [selectedBook, setSelectedBook] = useState<any | null>(() => readSaved('ll_book'));
   // Vocabulary map for the currently open book review only.
   // Hand-picked targetWords win; otherwise fall back to CEFR level matching.
   // The global `dictionary` is left untouched, so quizzes, interactive lessons
@@ -211,14 +201,14 @@ function LitAndLearnMain() {
   }, [dictionary, selectedBook]);
 
   const [isInteractiveLesson, setIsInteractiveLesson] = useState(() => localStorage.getItem('ll_isLesson') === 'true');
-  const [activeLessonData, setActiveLessonData] = useState<any | null>(() => {
-    const saved = localStorage.getItem('ll_lessonData');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [activeLessonData, setActiveLessonData] = useState<any | null>(() => readSaved('ll_lessonData'));
 
   const [isQuizMode, setIsQuizMode] = useState(false);
   const [isLevelExam, setIsLevelExam] = useState(false);
-  const [quizItems, setQuizItems] = useState<any[]>([]);
+  // Unit quizzes were opened from the old level and unit browser, which the
+  // Homepage replaced. Nothing opens them now; the quiz screen below is kept so
+  // it can be connected again later.
+  const [quizItems] = useState<any[]>([]);
   const [showNoQuizModal, setShowNoQuizModal] = useState(false);
 
   useEffect(() => {
@@ -238,9 +228,7 @@ function LitAndLearnMain() {
       ...,
       targetWords[]->{ _id, word, pos, definition, level, example, variations }
     }`).then(setReviews).catch(console.error);
-    client.fetch('*[_type == "resource"] | order(unit asc) {..., "fileUrl": file.asset->url, "audioUrl": audio.asset->url}').then(setResources);
-    client.fetch('*[_type == "unitMetadata"]').then(setUnitMetadataList);
-    client.fetch('*[_type == "unitAssessment"]{_id, level, subLevel, unit}').then(setPublishedAssessments).catch(console.error);
+    client.fetch('*[_type == "resource"] | order(unit asc) {..., "fileUrl": file.asset->url, "audioUrl": audio.asset->url}').then(setResources).catch(console.error);
 
     client.fetch(`*[_type == "interactiveLesson"] | order(lessonOrder asc) {
       ...,
@@ -250,7 +238,7 @@ function LitAndLearnMain() {
         visualHook{ ..., asset->{ url } },
         "quickCheckQuiz": quickCheck
       }
-    }`).then(setInteractiveLessons);
+    }`).then(setInteractiveLessons).catch(console.error);
 
     client.fetch('*[_type == "dictionaryWord"]').then((data) => {
       const dictMap: Record<string, any> = {};
@@ -276,7 +264,7 @@ function LitAndLearnMain() {
         }
       });
       setDictionary(dictMap);
-    });
+    }).catch(console.error);
   }, []);
 
   useEffect(() => {
@@ -328,8 +316,8 @@ function LitAndLearnMain() {
           }
         }
 
-        const localProgress = localStorage.getItem('litAndLearnProgress');
-        if (localProgress) setCompletedLessons(JSON.parse(localProgress));
+        const localProgress = readSaved('litAndLearnProgress');
+        if (Array.isArray(localProgress)) setCompletedLessons(localProgress);
         
         setOfficialGrades([]); 
       }
@@ -403,40 +391,8 @@ function LitAndLearnMain() {
     }
   };
 
-  const getUnitMeta = (u: number) => {
-    const meta = unitMetadataList.find(m => m.level === activeLevel && m.subLevel === activeSubLevel && m.unitNumber === u);
-    if (meta) return { title: meta.title || '', desc: meta.description || '', objectives: meta.objectives || [] };
-    return { title: '', desc: '', objectives: [] };
-  };
-
   const searchResultsReviews = reviews.filter(rev => rev.title?.toLowerCase().includes(searchTerm.toLowerCase()) || (typeof rev.content === 'string' && rev.content.toLowerCase().includes(searchTerm.toLowerCase())) );
   const searchResultsResources = resources.filter(res => res.title?.toLowerCase().includes(searchTerm.toLowerCase()) || res.category?.toLowerCase().includes(searchTerm.toLowerCase()) || res.subLevel?.toLowerCase().includes(searchTerm.toLowerCase()) );
-
-  const startQuiz = async (runAsLevelExam: boolean = false) => {
-    const query = runAsLevelExam 
-      ? `*[_type == "unitAssessment" && level == "${activeLevel}" && subLevel == "${activeSubLevel}"]{ title, questions[]{..., "questionAudioUrl": audioSnippet.asset->url} }` 
-      : `*[_type == "unitAssessment" && level == "${activeLevel}" && subLevel == "${activeSubLevel}" && unit == ${activeUnit}]{ title, questions[]{..., "questionAudioUrl": audioSnippet.asset->url} }`;
-    
-    const assessments = await client.fetch(query);
-    
-    if (!assessments || assessments.length === 0) {
-      setShowNoQuizModal(true);
-      return; 
-    }
-    
-    const allQuestionsFromAllBoxes = assessments.flatMap((assessment: any) => assessment.questions || []);
-    const questionLimit = runAsLevelExam ? 30 : 15;
-    let allItems = [...allQuestionsFromAllBoxes].sort(() => 0.5 - Math.random()).slice(0, questionLimit);
-    
-    if (allItems.length === 0) {
-      setShowNoQuizModal(true);
-      return; 
-    }
-    
-    setQuizItems(allItems); 
-    setIsLevelExam(runAsLevelExam); 
-    setIsQuizMode(true);
-  };
 
   const handleNavigation = (path?: string) => {
     if (path) navigate(path);
@@ -452,12 +408,6 @@ function LitAndLearnMain() {
   };
 
   const isOverlayActive = isQuizMode || isInteractiveLesson;
-
-  const unitLessons = interactiveLessons.filter(l => 
-    String(l.unit) === String(activeUnit) && String(l.subLevel) === String(activeSubLevel)
-  ).sort((a, b) => Number(a.lessonOrder) - Number(b.lessonOrder));
-  
-  const allLessonsCompleted = unitLessons.length > 0 && unitLessons.every(l => completedLessons.includes(l._id));
 
   return (
     <>

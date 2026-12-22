@@ -1,4 +1,3 @@
-import React from 'react';
 import { C, S, R, T, NUM, card, cardHead, cardBody } from './portalTokens';
 
 // Presentational card for the term-at-a-glance summary.

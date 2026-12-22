@@ -1,4 +1,3 @@
-import React from 'react';
 import { C, S, R, T, NUM, card, cardBody, pill, disclosure } from './portalTokens';
 import { IconChevronDown, IconChevronRight, IconTrendUp, IconTrendDown, IconTrendFlat } from './portalIcons';
 
