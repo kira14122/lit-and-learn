@@ -97,8 +97,10 @@ export interface FeedbackPlan {
   text: string;
 }
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
-const fmt = (n: number) => String(round1(n));
+// Two decimals, so a quarter mark reads the same here as in the email (7.25, not 7.3).
+const fmt = (n: number) => String(Math.round(n * 100) / 100);
+// "Your grammar and vocabulary were strong", "Your reading was strong".
+const wasWere = (short: string) => (short.includes(' and ') ? 'were' : 'was');
 
 // How the test is named in a sentence. "on the final", not "on the final test".
 const testPhrase = (name: string) =>
@@ -106,13 +108,12 @@ const testPhrase = (name: string) =>
 : name === 'Midterm'    ? 'midterm'
 : name.toLowerCase();
 
-// How to describe the best skill, by how good it actually was.
+// How to describe the best skill, by how good it actually was (70% and above).
 const adverbFor = (pct: number): string =>
   pct >= 1     ? 'perfect'
 : pct >= 0.925 ? 'excellent'
 : pct >= 0.85  ? 'strong'
-: pct >= 0.70  ? 'solid'
-:                'your best area';
+:                'solid';
 
 // Closing lines, chosen by band and then by name, so the same student always
 // gets the same one and consecutive students in a sitting do not.
@@ -222,7 +223,7 @@ export function buildFeedback(input: FeedbackInput): FeedbackPlan {
   const weakest = tied[0] ?? null;
   const isNamed = (id: string) => tied.some(t => t.id === id || (t.id === 'gv' && (id === 'grammar' || id === 'vocab')));
   // Below the line but not named — the email says there is more to work on.
-  const unnamedFlagged = flagged.filter(f => !tied.some(t => t.key === f.key));
+  const unnamedFlagged = choosable.filter(c => c.pct < REVIEW_THRESHOLD && !isNamed(c.id));
 
   const lessonsFor = (r: PlanSkill) => Array.from(new Set(
     r.lessonKeys.flatMap(k => lessonsBySkill[k] ?? []).map(l => (l || '').trim()).filter(Boolean)));
@@ -261,20 +262,31 @@ export function buildFeedback(input: FeedbackInput): FeedbackPlan {
   const lines: string[] = [];
 
   // Your own line first, if there is one, then the best area.
-  const adv = adverbFor(strongest.pct);
-  const praise = adv === 'your best area'
-    ? `Your ${strongest.short} was your strongest at ${fmt(strongest.value)}/${fmt(strongest.max)}.`
-    : `Your ${strongest.short} was ${adv} at ${fmt(strongest.value)}/${fmt(strongest.max)}!`;
-  let opening = teacherNote && teacherNote.trim() ? `${teacherNote.trim()} ${praise}` : praise;
+  // The praise never goes to an area this same note asks the student to review,
+  // and a mark below the line is called "your strongest" only when it really is
+  // better than what is named. Five equal marks have no strongest.
+  const best = [...praiseable].filter(p => !isNamed(p.id)).sort((a, b) => b.pct - a.pct)[0] ?? null;
+  const topNamed = tied.length ? Math.max(...tied.map(t => t.pct)) : -1;
+  const praise = !best ? ''
+    : best.pct >= REVIEW_THRESHOLD
+    ? `Your ${best.short} ${wasWere(best.short)} ${adverbFor(best.pct)} at ${fmt(best.value)}/${fmt(best.max)}!`
+    : best.pct > topNamed
+    ? `Your ${best.short} ${wasWere(best.short)} your strongest at ${fmt(best.value)}/${fmt(best.max)}.`
+    : '';
+  let opening = [teacherNote?.trim(), praise].filter(Boolean).join(' ');
+
+  // The closing line follows the whole result, not only whether something was flagged.
+  const overall = perSkill > 0 ? total / (perSkill * 5) : 0;
+  const band = overall >= 0.85 ? 'high' : overall >= 0.65 ? 'mid' : 'low';
 
   if (!weakest) {
     // Nothing to review, so say the one thing they could not work out alone:
     // what has actually improved since last time.
     const gain = biggestGain(scores, perSkill, input.previous);
     lines.push(opening + ' Nothing from this test needs reviewing.'
-      + (gain ? ` Your ${gain.short} has come up from ${fmt(gain.from)}${gain.sameScale ? '' : '%'} to ${fmt(gain.to)}${gain.sameScale ? '' : '%'} since the ${testPhrase(gain.test)}.` : ''));
+      + (gain ? ` Your ${gain.short} ${gain.short.includes(' and ') ? 'have' : 'has'} come up from ${fmt(gain.from)}${gain.sameScale ? '' : '%'} to ${fmt(gain.to)}${gain.sameScale ? '' : '%'} since the ${testPhrase(gain.test)}.` : ''));
     if (movingUpTo) lines.push(`You are moving up to ${movingUpTo} — well earned!`);
-    lines.push(pickClosing('high', studentName));
+    lines.push(pickClosing(band, studentName));
     return plan({ total, perSkill, strongest, weakest, flagged, auto, lessonPool, areas, text: lines.join('\n') });
   }
 
@@ -288,8 +300,12 @@ export function buildFeedback(input: FeedbackInput): FeedbackPlan {
     : joinAnd(tied.map(scored));
   // "the most" only when it is true: something else is below the line, and
   // nothing left unnamed is weaker than what is named here.
-  const most = unnamedFlagged.length && !unnamedFlagged.some(f => f.pct < tied[0].pct) ? ' the most' : '';
-  opening += ` ${names} brought your score down${most}`;
+  const most = unnamedFlagged.length && !unnamedFlagged.some(f => f.pct <= tied[0].pct) ? ' the most' : '';
+  // An area the teacher chose that is at or above the line did not bring the
+  // score down, so the sentence must not say it did.
+  opening += (opening ? ' ' : '') + (tied.every(t => t.pct < REVIEW_THRESHOLD)
+    ? `${names} brought your score down${most}`
+    : `To improve further, the next ${tied.length > 1 ? 'areas' : 'area'} to work on ${tied.length > 1 ? 'are' : 'is'} ${names.charAt(0).toLowerCase()}${names.slice(1)}`);
   opening += bullets.length ? ', so please focus your review on:' : '. That is the place to put your effort next.';
   lines.push(opening);
   // Several areas: each gets its own heading and its own lessons, so the
@@ -317,8 +333,6 @@ export function buildFeedback(input: FeedbackInput): FeedbackPlan {
 
   if (movingUpTo) lines.push(`You are moving up to ${movingUpTo} — well earned!`);
 
-  const overall = perSkill > 0 ? total / (perSkill * 5) : 0;
-  const band = overall >= 0.85 ? 'high' : overall >= 0.65 ? 'mid' : 'low';
   lines.push(pickClosing(band, studentName));
 
   return plan({ total, perSkill, strongest, weakest, flagged, auto, lessonPool, areas, text: lines.join('\n') });

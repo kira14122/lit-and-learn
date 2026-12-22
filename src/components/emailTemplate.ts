@@ -124,7 +124,8 @@ const section = (label: string, inner: string) => `
 // in capitals is written normally ("CAMILA" -> "Camila").
 const TITLES = /^(dr|mr|mrs|ms|miss|mx|prof|professor)\.?$/i;
 const tidy = (w: string) => (w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase())
-  ? w.charAt(0) + w.slice(1).toLowerCase() : w;
+  // also after a hyphen or apostrophe: "ANNE-MARIE" -> "Anne-Marie", "O'NEIL" -> "O'Neil"
+  ? w.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_m, before, letter) => before + letter.toUpperCase()) : w;
 export function greetingName(full: string): string {
   const parts = String(full || '').trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return 'there';

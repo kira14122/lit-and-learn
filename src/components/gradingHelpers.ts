@@ -104,7 +104,16 @@ export const computeInsights = (history: any[]) => {
   // Grammar & Vocab counts at its own average, and is named on its own.
   const weakestRaw = skills.reduce((m,s) => (s.effAvg < m.effAvg ? s : m), skills[0]);
   const weakest    = { ...weakestRaw, label: weakestRaw.focusLabelAvg, avg: weakestRaw.effAvg };
-  const strongest = skills.reduce((m,s) => (s.avg > m.avg ? s : m), skills[0]);
+  // The strength is never the same thing as the soft spot. When one half of
+  // Grammar & Vocab is weak, the part competes with its good half ("Vocabulary").
+  const strongest = skills
+    .map(s => {
+      if (!s.weakHalfAvg || !s.halves) return s;
+      const good = s.weakHalfAvg === 'grammar' ? 'vocab' : 'grammar';
+      return { ...s, label: halfLabel(good), avg: s.halves[good].avg as number, latest: s.halves[good].latest as number };
+    })
+    .filter(s => s.key !== weakest.key || s.weakHalfAvg)
+    .reduce((m,s) => (s.avg > m.avg ? s : m));
   const multi = points.length > 1;
 
   const withStatus = skills.map(s => {
@@ -223,7 +232,7 @@ export const buildProgressEmailText = (ins:any, focusOverride?: string): string 
     ? `Overall, your score improved from ${ins.overallPrev}% to ${ins.overallLast}% since your last test — nice work.`
     : ins.direction === 'down'
     ? `Overall, your score moved from ${ins.overallPrev}% to ${ins.overallLast}% since your last test. Let's work on bringing that back up — you can do it.`
-    : `Overall, your score has held steady at around ${ins.overallLast}% across your tests.`;
+    : `Overall, your score has held steady at around ${ins.overallLast}% since your last test.`;
   const skillLines = ins.skills.map((s:any) => {
     const halves = s.halves && s.weakHalf ? ` (grammar ${s.halves.grammar.latest}%, vocabulary ${s.halves.vocab.latest}%)` : '';
     const word = s.weakHalf ? `${s.weakHalf === 'grammar' ? 'grammar' : 'vocabulary'} is worth more practice` : studentSkillWord(s);
@@ -406,19 +415,22 @@ export const seededPick = <T>(arr: T[], seedStr: string): T | undefined => {
 // sentence instead of one generic line.
 export const builderPraiseText = (praised: any[], ins: any, seedStr: string): string => {
   if (!praised || !praised.length) return '';
-  const statusOf = (key:string) => ins?.skills?.find((s:any)=>s.key===key)?.status || '';
+  // With one test there is no "all term" to speak of, so everything is "this time".
+  const statusOf = (key:string) => (ins?.count > 1 && ins.skills?.find((s:any)=>s.key===key)?.status) || '';
+  const nameOf = (sk:any) => sk.key === 'grammar' ? 'grammar and vocabulary' : sk.label.toLowerCase();
+  const plural = (a:string[]) => a.length > 1 || a[0] === 'grammar and vocabulary';
   const buckets: Record<string,string[]> = { strong: [], improving: [], dipped: [], now: [] };
   praised.forEach((sk:any) => {
     const st = statusOf(sk.key);
-    if (st === 'Strong') buckets.strong.push(sk.label.toLowerCase());
-    else if (st === 'Improving') buckets.improving.push(sk.label.toLowerCase());
-    else if (st === 'Dipped last test') buckets.dipped.push(sk.label.toLowerCase());
-    else buckets.now.push(sk.label.toLowerCase());
+    if (st === 'Strong') buckets.strong.push(nameOf(sk));
+    else if (st === 'Improving') buckets.improving.push(nameOf(sk));
+    else if (st === 'Dipped last test') buckets.dipped.push(nameOf(sk));
+    else buckets.now.push(nameOf(sk));
   });
   const join = (a:string[]) => a.length===1 ? a[0] : a.slice(0,-1).join(', ')+' and '+a[a.length-1];
   const parts: string[] = [];
   if (buckets.strong.length) {
-    const many = buckets.strong.length > 1;
+    const many = plural(buckets.strong);
     parts.push(seededPick([
       `Your ${join(buckets.strong)} ${many?'have':'has'} been ${many?'strengths':'a strength'} throughout the term — well done.`,
       `You have been consistently strong in ${join(buckets.strong)} all term.`,
@@ -431,11 +443,11 @@ export const builderPraiseText = (praised: any[], ins: any, seedStr: string): st
     ], seedStr+'|improving')!);
   }
   if (buckets.dipped.length) {
-    const many = buckets.dipped.length > 1;
+    const many = plural(buckets.dipped);
     parts.push(`Your ${join(buckets.dipped)} ${many?'are':'is'} still among your strongest areas overall.`);
   }
   if (buckets.now.length) {
-    const many = buckets.now.length > 1;
+    const many = plural(buckets.now);
     parts.push(seededPick([
       `Your ${join(buckets.now)} ${many?'were real strengths':'was a real strength'} this time — well done.`,
       `You did particularly well in ${join(buckets.now)} this time.`,
@@ -450,6 +462,7 @@ export const builderPraiseText = (praised: any[], ins: any, seedStr: string): st
 // improved. Priority: today's problems, then trend problems, then strengths.
 export const computeFocusFlags = (sig:any, ins:any): Record<string, {t:string, reason:string, tone:'amber'|'green'|'gray'}> => {
   const out: Record<string, {t:string, reason:string, tone:'amber'|'green'|'gray'}> = {};
+  const manyTests = (ins?.count || 0) > 1; // "all term" needs more than one test
   INSIGHT_SKILLS.forEach(sk => {
     const pct = sig?.skills?.find((s:any)=>s.key===sk.key)?.pct ?? null;
     const s = ins?.skills?.find((x:any)=>x.key===sk.key) || null;
@@ -459,9 +472,9 @@ export const computeFocusFlags = (sig:any, ins:any): Record<string, {t:string, r
     if (pct != null && pct < 70) flag = { t:'Focus', reason: why || 'low this test', tone:'amber' };
     else if (s && s.status === 'Slipping') flag = { t:'Focus', reason:'slipping', tone:'amber' };
     else if (s && s.status === 'Needs work') flag = { t:'Focus', reason:'needs work', tone:'amber' };
-    else if (s && isWeakest && s.avg < 78) flag = { t:'Focus', reason:'lowest all term', tone:'amber' };
+    else if (s && manyTests && isWeakest && s.avg < 78) flag = { t:'Focus', reason:'lowest all term', tone:'amber' };
     else if (s && s.status === 'Dipped last test') flag = { t:'Watch', reason:'dipped last test', tone:'amber' };
-    else if (pct != null && pct >= 80 && (!s || s.status === 'Strong' || s.avg >= 80)) flag = { t:'Strength', reason: s ? 'all term' : 'this test', tone:'green' };
+    else if (pct != null && pct >= 80 && (!s || s.status === 'Strong' || s.avg >= 80)) flag = { t:'Strength', reason: s && manyTests ? 'all term' : 'this test', tone:'green' };
     else if (s && s.status === 'Improving') flag = { t:'Improving', reason:'rising', tone:'green' };
     else if (pct != null && pct >= 80) flag = { t:'Strength', reason:'this test', tone:'green' };
     if (flag) out[sk.key] = flag;

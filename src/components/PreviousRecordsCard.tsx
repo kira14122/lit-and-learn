@@ -1,6 +1,6 @@
-import React from 'react';
 import { C, S, R, T, NUM, card, cardBody, pill, tintPill, btn, disclosure } from './portalTokens';
 import { IconTrash, IconEdit, IconSend, IconCheck, IconChevronDown, IconChevronRight } from './portalIcons';
+import { isFormative } from './gradingPolicy';
 
 // Collapsible list of a student's saved grade records, with per-record
 // send / edit / delete actions. All behavior is passed in as callbacks;
@@ -62,12 +62,16 @@ export function PreviousRecordsCard({
                     const isAbs    = !!st.isAbsent;
                     const isUnsent = !isNA && st.emailed === false;
 
+                    const isEdited = !isNA && !isUnsent && !!st.editedSinceEmail; // the student has the older version
+
                     const badge = isNA
                       ? { t: 'Not applicable', fg: C.ink2, bg: C.lineSoft, icon: false }
                       : isUnsent
                       ? { t: 'Saved · not emailed', fg: C.warn, bg: C.warnTint, icon: false }
+                      : isEdited
+                      ? { t: 'Edited · not resent', fg: C.warn, bg: C.warnTint, icon: false }
                       : isAbs
-                      ? { t: 'Absent · 0%', fg: C.warn, bg: C.warnTint, icon: false }
+                      ? { t: isFormative(hist.term, hist.assessment_name) ? 'Absent' : 'Absent · 0%', fg: C.warn, bg: C.warnTint, icon: false }
                       : { t: 'Emailed', fg: C.ink2, bg: C.lineSoft, icon: true };
 
                     return (
@@ -86,13 +90,13 @@ export function PreviousRecordsCard({
                         </div>
 
                         <div style={{ display: 'flex', gap: S.sm, flexShrink: 0 }}>
-                          {isUnsent && (
+                          {(isUnsent || isEdited) && (
                             <button
                               onClick={() => onSend(hist)}
                               disabled={isSubmitting}
                               style={btn('primary', { cursor: isSubmitting ? 'wait' : 'pointer' })}
                             >
-                              <IconSend /> Send
+                              <IconSend /> {isEdited ? 'Resend' : 'Send'}
                             </button>
                           )}
                           <button onClick={() => onEdit(hist)} style={btn('default')}>

@@ -109,7 +109,7 @@ export function TermSummaryCard({ summary }: { summary: any }) {
                 {summary.allDone ? 'Final grade' : 'Grade so far'}
               </div>
               <div style={{ ...T.meta, color: C.ink3 }}>
-                {summary.allDone ? 'All four tests recorded' : 'Of the weighted tests taken to date'}
+                {summary.allDone ? (summary.tests.some((t: any) => t.status === 'na') ? 'All tests that apply are recorded' : 'All four tests recorded') : 'Of the weighted tests taken to date'}
               </div>
             </div>
             <span style={{ ...T.displayLg, ...NUM, color: C.accent }}>

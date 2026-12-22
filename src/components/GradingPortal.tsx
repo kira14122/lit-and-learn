@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth, useUser } from '@clerk/clerk-react';
 import { draftHasContent, INSIGHT_SKILLS, computeInsights, insightsForAI, buildProgressEmailText, FEEDBACK_TIPS_KEY, DEFAULT_TIPS, PHRASE_CATEGORIES, seededPick, builderPraiseText, computeFocusFlags, focusSkillForEmail } from './gradingHelpers';
-import { buildResultEmail } from './emailTemplate';
+import { buildResultEmail, greetingName } from './emailTemplate';
 import { TermSummaryCard } from './TermSummaryCard';
 import { PerformanceInsightsCard } from './PerformanceInsightsCard';
 import { PreviousRecordsCard } from './PreviousRecordsCard';
@@ -11,29 +11,10 @@ import { buildFeedback } from './feedbackEngine';
 import type { LessonKey } from './feedbackEngine';
 import { getSupabaseClient } from '../supabaseClient';
 import { generateStudentFeedback } from '../aiGenerator';
-import { client } from '../sanityClient'; 
-import { ActivityGenerator } from './ActivityGenerator';
-import { ExamMode } from './ExamMode';
 import { ProgressReport } from './ProgressReport';
 import { weightFor, isFormative, earnedFor } from './gradingPolicy';
 
-const IconMail      = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>);
 const IconTrash     = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>);
-const IconRefresh   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 0 20.49 15"></path></svg>);
-const IconUsers     = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>);
-const IconSend      = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>);
-const IconReply     = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>);
-const IconChart     = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>);
-const IconEdit      = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>);
-const IconPaperclip = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>);
-const IconPlay      = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>);
-const IconTrophy    = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 21h8M12 17v4M7 4h10M5 4h14v4a7 7 0 01-14 0V4z"></path></svg>);
-const IconSwords    = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"></polyline><line x1="13" y1="19" x2="19" y2="13"></line><line x1="16" y1="16" x2="20" y2="20"></line><line x1="19" y1="21" x2="21" y2="19"></line><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"></polyline><line x1="5" y1="14" x2="9" y2="18"></line><line x1="7" y1="17" x2="4" y2="20"></line><line x1="3" y1="19" x2="5" y2="21"></line></svg>);
-const IconCrown     = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="2 16 5 4 12 9 19 4 22 16 2 16"></polygon><line x1="2" y1="20" x2="22" y2="20"></line></svg>);
-const IconHourglass = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 22h14"></path><path d="M5 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path></svg>);
-const IconInfinity  = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 1 0 0-8c-2 0-4 1.33-6 4Z"></path></svg>);
-const IconSparkles  = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z"></path><path d="m14 7 3 3"></path><path d="M5 6v4"></path><path d="M19 14v4"></path><path d="M10 2v2"></path><path d="M7 8H3"></path><path d="M21 16h-4"></path><path d="M11 3H9"></path></svg>);
-const IconClipboard = () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>);
 const IconArchive   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>);
 const IconRestore   = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 14 4 9 9 4"></polyline><path d="M4 9h11a5 5 0 0 1 0 10h-5"></path></svg>);
 const IconSave     = () => (<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8M7 3v5h8"></path></svg>);
@@ -49,17 +30,35 @@ const formatTime = (totalSeconds: any): string => {
   return m > 0 ? `${m}m ${String(rem).padStart(2, '0')}s` : `${rem}s`;
 };
 
+// The usual total for each test. Used when the test changes and after an edit.
+const DEFAULT_MAX: Record<string,string> = { 'First Test':'50', 'Midterm':'100', 'Third Test':'100', 'Final Test':'100' };
+
+// Some students are enrolled with a placeholder instead of an address.
+const isEmail = (e: any): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e||'').trim());
+
+// A draft is worth keeping if it has marks (draftHasContent), and also if it only
+// has notes, written feedback or a "not applicable" choice.
+const hasDraft = (d: any): boolean => !!d && (!!draftHasContent(d) || !!d.notApplicable
+  || [d.feedback, d.teacherNotes, d.builderNote].some(v => String(v||'').trim()));
+
+// The records up to and including one test, in exam order. An email about the
+// Midterm must not talk about the Final, even if it is sent after the Final.
+const TEST_ORDER = ['First Test','Midterm','Third Test','Final Test'];
+const upToTest = (rows: any[], name: string): any[] => {
+  const at = TEST_ORDER.indexOf(name);
+  return at < 0 ? rows : rows.filter(h => { const i = TEST_ORDER.indexOf(h.assessment_name); return i < 0 || i <= at; });
+};
+
 export const GradingPortal: React.FC<{
   students:any[]; setStudents:React.Dispatch<React.SetStateAction<any[]>>;
   fetchStudents:()=>Promise<void>; showToast:(t:string,ty:'success'|'error')=>void;
-}> = ({ students, setStudents, fetchStudents, showToast }) => {
+}> = ({ students, setStudents, showToast }) => {
   const { getToken } = useAuth();
   const { user } = useUser();
   const teacherEmail = user?.primaryEmailAddress?.emailAddress || '';
   const [deleteTarget, setDeleteTarget] = useState<{type:'student';id:string;name:string}|{type:'record';id:string}|null>(null);
   const [allGrades, setAllGrades]         = useState<any[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<any|null>(null);
-  const [studentHistory, setStudentHistory] = useState<any[]>([]);
   const [gradingSearchQuery, setGradingSearchQuery] = useState('');
   const [gradingFilterLevel, setGradingFilterLevel] = useState('All Levels');
   const [gradingFilterTime, setGradingFilterTime]   = useState('All Times');
@@ -68,6 +67,7 @@ export const GradingPortal: React.FC<{
   const [manualEmail, setManualEmail]     = useState('');
   const [manualLevel, setManualLevel]     = useState('Level 1');
   const [manualTime, setManualTime]       = useState('Morning Class');
+  const [isAddingStudent, setIsAddingStudent] = useState(false);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editProfileName, setEditProfileName]   = useState('');
   const [editProfileEmail, setEditProfileEmail] = useState('');
@@ -78,8 +78,10 @@ export const GradingPortal: React.FC<{
   // Re-runs the draft-key reads after a draft is written, loaded or discarded.
   // The three draft handlers called this without it ever being defined.
   const bumpDraft = () => setDraftVersion(v => v + 1);
-  const [assessmentName, setAssessmentName]     = useState('First Test');
-  const [maxPoints, setMaxPoints]               = useState('50');
+  const [assessmentName, setAssessmentName]     = useState(() => {
+    const t = localStorage.getItem('ll_test') || ''; return DEFAULT_MAX[t] ? t : 'First Test'; // the test graded last time
+  });
+  const [maxPoints, setMaxPoints]               = useState(() => DEFAULT_MAX[assessmentName] || '50');
   const [isAbsent, setIsAbsent]                 = useState(false);
   const [notApplicable, setNotApplicable]       = useState(false);
   const [scoreListening, setScoreListening]     = useState('');
@@ -93,7 +95,7 @@ export const GradingPortal: React.FC<{
   const [legacyGV, setLegacyGV]                 = useState<string|null>(null);
   const scoreGrammar = legacyGV !== null ? legacyGV
     : (scoreGram === '' && scoreVocab === '') ? ''
-    : String((Number(scoreGram)||0) + (Number(scoreVocab)||0));
+    : String(Math.round(((Number(scoreGram)||0) + (Number(scoreVocab)||0))*100)/100);
   // Clears (or, for an old record, sets) the whole Grammar & Vocab section.
   const setScoreGrammar = (v: string) => { setScoreGram(''); setScoreVocab(''); setLegacyGV(v === '' ? null : v); };
   // The two parts, stored alongside the combined `grammar` in the score JSON.
@@ -116,21 +118,47 @@ export const GradingPortal: React.FC<{
   const [showTermSummary, setShowTermSummary] = useState(false);
 
 
-  // Term picker. Cosmetic until student_grades gains a `term` column — the
-  // choice is remembered but nothing filters on it yet (see add-term.sql).
+  // Term picker. Records are loaded and saved under the chosen term, and the
+  // choice is remembered on this device.
   // Three terms a year: Fall runs Sep–Dec, Winter Jan–Apr, Summer May–Aug.
   const TERM_OF_MONTH = (m:number) => m>=8 ? 'Fall' : m>=4 ? 'Summer' : 'Winter';
   const currentTerm = () => {
     const d = new Date();
     return `${TERM_OF_MONTH(d.getMonth())} ${d.getFullYear()}`;
   };
+  const [termLabel, setTermLabelState] = useState<string>(() => localStorage.getItem('ll_term') || currentTerm());
+  const setTermLabel = (t:string) => guardLeave(() => { keepUnsavedMarks(); localStorage.setItem('ll_term', t); setTermLabelState(t); });
   const TERM_OPTIONS = (() => {
     const y = new Date().getFullYear(); const out: string[] = [];
     for (const yr of [y-1, y, y+1]) ['Winter','Summer','Fall'].forEach(t=>out.push(`${t} ${yr}`));
+    if (!out.includes(termLabel)) out.unshift(termLabel); // an older remembered term
     return out;
   })();
-  const [termLabel, setTermLabelState] = useState<string>(() => localStorage.getItem('ll_term') || currentTerm());
-  const setTermLabel = (t:string) => { localStorage.setItem('ll_term', t); setTermLabelState(t); };
+
+  // The selected student's records, stored with the student and term they belong
+  // to. Until they arrive for the student on screen, studentHistory is empty and
+  // historyReady is false, so one student's records can never appear, or be
+  // emailed, under another student's name.
+  const historyKey = selectedStudent ? `${termLabel}|${selectedStudent.id}` : '';
+  const [historyStore, setHistoryStore] = useState<{key:string;rows:any[]}>({key:'',rows:[]});
+  const [historyErrorKey, setHistoryErrorKey] = useState('');
+  const historyReady  = !!historyKey && historyStore.key === historyKey;
+  const historyFailed = !!historyKey && historyErrorKey === historyKey;
+  const studentHistory = useMemo<any[]>(() => historyReady ? historyStore.rows : [], [historyReady, historyStore]);
+  // `key` limits a change to one student's list (needed when adding a record).
+  const setStudentHistory = (fn:(rows:any[])=>any[], key?:string) =>
+    setHistoryStore(st => (key === undefined || st.key === key) ? { ...st, rows: fn(st.rows) } : st);
+
+  // What is on screen right now, for work that finishes after a wait.
+  const historyKeyRef = useRef(''); historyKeyRef.current = historyKey;
+  const termRef       = useRef(''); termRef.current = termLabel;
+  const testRef       = useRef(''); testRef.current = assessmentName;
+  const feedbackRef   = useRef(''); feedbackRef.current = feedback;
+  const formVersion   = useRef(0);            // goes up whenever the form is cleared or reloaded
+  const lastAutoText  = useRef('');           // last feedback written by a button, not by hand
+  const loadedDraftKey = useRef('');          // the draft the form was restored from or saved to
+  // Which button is waiting for a second press before it replaces written feedback.
+  const [replaceArmed, setReplaceArmed] = useState<''|'ai'|'plan'>('');
 
   // The weight is no longer chosen by hand: the school's policy fixes it by
   // test and term (see gradingPolicy.ts). From Fall 2026 the First and Third
@@ -159,6 +187,7 @@ export const GradingPortal: React.FC<{
   useEffect(() => {
     if (!teacherEmail || !currentLevel) { setLessonMap({}); return; }
     let cancelled = false;
+    setLessonMap({}); // never show another level's or test's lessons while loading
     (async () => {
       try {
         const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
@@ -176,7 +205,7 @@ export const GradingPortal: React.FC<{
   }, [teacherEmail, termLabel, currentLevel, assessmentName]);
 
   // fresh student, fresh ticks
-  useEffect(() => { setTickedLessons(null); setFocusAreas(null); }, [selectedStudent, assessmentName]);
+  useEffect(() => { setTickedLessons(null); setFocusAreas(null); }, [selectedStudent?.id, assessmentName]);
 
   // Typing from paper: the cursor lands in Listening, Enter walks across the
   // five boxes, and Enter on Speaking moves to the feedback.
@@ -185,21 +214,85 @@ export const GradingPortal: React.FC<{
     const el = scoreBoxes.current?.querySelector<HTMLInputElement>('[data-score-box]');
     el?.focus(); el?.select();
   };
-  // A skill mark cannot be negative or above its share of the total. The `max`
-  // attribute alone does nothing here — the browser only enforces it on form
-  // submit, and this form is never submitted — so clamp on the way in.
-  const clampScore = (raw: string, setter: (v: string) => void, max?: number) => {
-    if (raw === '') { setter(''); return; }
+  // Marks typed from paper. A mark above the box's maximum is kept as typed and
+  // shown in red, and cannot be saved. (It used to be changed to the maximum, so
+  // a slip like 15 in a /10 box became a full mark.) A decimal comma is accepted.
+  const typeScore = (rawText: string, setter: (v: string) => void) => {
+    const raw = rawText.trim().replace(',', '.');
+    if (raw === '.') { setter('0.'); return; }
     if (!/^\d*\.?\d*$/.test(raw)) return;          // reject letters, minus signs, e-notation
-    const per = max ?? Number(maxPoints) / 5;
-    const n = Number(raw);
-    if (isNaN(n)) return;
-    if (n > per) { setter(String(per)); showToast(`That box is out of ${per}`, 'error'); return; }
     setter(raw);
   };
 
+  // The boxes on screen, in the order they are typed: label, value, setter, maximum.
+  const scoreFields: { label:string; value:string; set:(v:string)=>void; max:number }[] = (() => {
+    const per = Number(maxPoints)/5;
+    return [
+      { label:'Listening', value:scoreListening, set:setScoreListening, max:per },
+      ...(legacyGV === null
+        ? [{ label:'Grammar', value:scoreGram, set:setScoreGram, max:per/2 }, { label:'Vocabulary', value:scoreVocab, set:setScoreVocab, max:per/2 }]
+        : [{ label:'Grammar & Vocab', value:legacyGV, set:(v:string)=>setLegacyGV(v), max:per }]),
+      { label:'Reading', value:scoreReading, set:setScoreReading, max:per },
+      { label:'Writing', value:scoreWriting, set:setScoreWriting, max:per },
+      { label:'Speaking', value:scoreSpeaking, set:setScoreSpeaking, max:per },
+    ];
+  })();
+  // ── Grading & math ────────────────────────────────────────────────────────
+  const calculateTotals = () => {
+    if (isAbsent || notApplicable) return {totalPoints:0, earnedWeight:0};
+    const sum = (Number(scoreListening)||0)+(Number(scoreGrammar)||0)+(Number(scoreReading)||0)+(Number(scoreWriting)||0)+(Number(scoreSpeaking)||0);
+    const tp = Math.round(sum*100)/100; // 8.1+8.2 must not show as 16.299999999999997
+    return {totalPoints:tp, earnedWeight:(tp/Number(maxPoints))*Number(assessmentWeight)};
+  };
+
+  // Marks above the maximum of their box.
+  const overMax = (isAbsent || notApplicable) ? [] : scoreFields.filter(f => Number(f.value) > f.max);
+
+  // Why the marks cannot be used yet, or null when they are complete.
+  const marksProblem = (): string | null => {
+    if (isAbsent || notApplicable) return null;
+    if (overMax.length) return `${overMax[0].label} is out of ${overMax[0].max}`;
+    const empty = scoreFields.filter(f => f.value === '').map(f => f.label);
+    if (empty.length === scoreFields.length) return 'Enter the marks first';
+    if (empty.length) return `No mark for ${empty.join(', ')}. Enter 0 if the student scored 0.`;
+    return null;
+  };
+  // Shows the reason and returns true when the grade must not be saved.
+  const cannotSave = (): boolean => {
+    const why = !historyReady
+      ? (historyFailed ? "This student's records did not load. Press Try again first." : 'Records are still loading. Try again in a moment.')
+      : marksProblem();
+    if (why) showToast(why, 'error');
+    return !!why;
+  };
+  const cannotEmail = (): boolean => {
+    if (isEmail(selectedStudent?.email)) return false;
+    showToast(`${selectedStudent?.full_name||'This student'} has no valid email address. Add one with Edit, or use Save grade.`, 'error');
+    return true;
+  };
+
+  // Written feedback is replaced only after a second press. Text that came from
+  // a button and was not edited is replaced straight away.
+  const mayReplaceFeedback = (which: 'ai'|'plan'): boolean => {
+    if (!feedback.trim() || feedback === lastAutoText.current || replaceArmed === which) { setReplaceArmed(''); return true; }
+    setReplaceArmed(which);
+    return false;
+  };
+  const setAutoFeedback = (text: string) => { lastAutoText.current = text; setFeedback(text); };
+
+  // Empties the form for the next piece of work. The test and max points stay:
+  // one test is graded across the whole class.
+  const clearForm = () => {
+    formVersion.current += 1;
+    lastAutoText.current = ''; loadedDraftKey.current = '';
+    setIsAbsent(false); setNotApplicable(false);
+    setScoreListening(''); setScoreGrammar(''); setScoreReading(''); setScoreWriting(''); setScoreSpeaking('');
+    setTeacherNotes(''); setFeedback(''); setReplaceArmed('');
+    setBuilderNote(''); setBuilderOpen(false); setEmailFocus('auto');
+  };
+
   const scoreKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     const boxes = Array.from(scoreBoxes.current?.querySelectorAll<HTMLInputElement>('[data-score-box]') || []);
     const at = boxes.indexOf(e.currentTarget);
@@ -210,7 +303,7 @@ export const GradingPortal: React.FC<{
   const [showProgressReport, setShowProgressReport] = useState(false);
   const [builderOpen, setBuilderOpen]       = useState(false);
   const [builderEditing, setBuilderEditing] = useState(false);
-  const [builderUseOpening, setBuilderUseOpening] = useState(true);
+  const [builderUseOpening, setBuilderUseOpening] = useState(false); // the email already greets the student and shows the score
   const [builderUseClosing, setBuilderUseClosing] = useState(true);
   const [builderStrengths, setBuilderStrengths]   = useState<Set<string>>(new Set());
   const [builderTipsSel, setBuilderTipsSel]       = useState<Set<string>>(new Set());
@@ -221,8 +314,6 @@ export const GradingPortal: React.FC<{
   const [emailFocus, setEmailFocus] = useState('auto'); // 'auto' | skill key | 'none' — the "focus on next" line in the email
   const [builderExpanded, setBuilderExpanded]     = useState<Set<string>>(new Set());
   const [editingRecordId, setEditingRecordId]   = useState<string|null>(null);
-  const [editScoreText, setEditScoreText]       = useState('');
-  const [editFeedbackText, setEditFeedbackText] = useState('');
   const [isUpdatingRecord, setIsUpdatingRecord] = useState(false);
   const [feedbackTips, setFeedbackTips] = useState<Record<string,string[]>>(() => {
     try { const r = localStorage.getItem(FEEDBACK_TIPS_KEY); if (r) return { ...DEFAULT_TIPS, ...JSON.parse(r) }; } catch {}
@@ -243,28 +334,31 @@ export const GradingPortal: React.FC<{
     // Clear the previous student's marks whenever we switch students, so each
     // student starts with a clean score form. Assessment name / weight / max
     // points are intentionally KEPT — you grade the same test across the roster.
-    setIsAbsent(false);
-    setNotApplicable(false);
+    // Keyed on the id: saving the profile replaces the student object, and that
+    // must not wipe marks already typed.
+    clearForm();
     setShowPrevRecords(false);
     setShowInsights(false);
-    setScoreListening(''); setScoreGrammar(''); setScoreReading(''); setScoreWriting(''); setScoreSpeaking('');
-    setTeacherNotes(''); setFeedback('');
-
-    if (selectedStudent) { fetchStudentHistory(selectedStudent.id); setIsEditingProfile(false); }
-    if (selectedStudent) setTimeout(focusFirstScore, 0);
-    else setStudentHistory([]);
+    if (editingRecordId) setMaxPoints(DEFAULT_MAX[assessmentName] || '100'); // the edited record's max was only for that record
     setEditingRecordId(null);
-  }, [selectedStudent]);
+    setIsEditingProfile(false);
+    if (selectedStudent) { fetchStudentHistory(selectedStudent.id); setTimeout(focusFirstScore, 0); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedStudent?.id]);
+
+  // Keep typed marks as a draft when the page is closed or the portal is left.
+  const keepRef = useRef<(quiet?:boolean)=>void>(()=>{});
+  useEffect(() => {
+    const keep = () => keepRef.current(true);
+    window.addEventListener('pagehide', keep);
+    return () => { window.removeEventListener('pagehide', keep); keep(); };
+  }, []);
 
   const skipAutoDefaults = useRef(false);
+  useEffect(() => { try { localStorage.setItem('ll_test', assessmentName); } catch {} }, [assessmentName]);
   useEffect(() => {
     if (skipAutoDefaults.current) { skipAutoDefaults.current = false; return; }
-    switch (assessmentName) {
-      case 'First Test': setMaxPoints('50'); break;
-      case 'Midterm':    setMaxPoints('100'); break;
-      case 'Third Test': setMaxPoints('100'); break;
-      case 'Final Test': setMaxPoints('100'); break;
-    }
+    if (DEFAULT_MAX[assessmentName]) setMaxPoints(DEFAULT_MAX[assessmentName]);
   }, [assessmentName]);
 
   const gradingFilteredStudents = useMemo(() => students.filter(s => {
@@ -278,8 +372,58 @@ export const GradingPortal: React.FC<{
   // Focus mode: full-width single-student workspace with directory hidden.
   const focused = focusMode && !!selectedStudent;
   const gradingIdx = selectedStudent ? gradingFilteredStudents.findIndex(s=>s.id===selectedStudent.id) : -1;
-  const goPrevStudent = () => { if (gradingIdx>0) setSelectedStudent(gradingFilteredStudents[gradingIdx-1]); };
-  const goNextStudent = () => { if (gradingIdx>=0 && gradingIdx<gradingFilteredStudents.length-1) setSelectedStudent(gradingFilteredStudents[gradingIdx+1]); };
+  // Changes to a saved record are not kept as a draft, so leaving them asks first.
+  const [leaveAction, setLeaveAction] = useState<(()=>void)|null>(null);
+  const editBaseline = useRef('');
+  const formNow = JSON.stringify([maxPoints, isAbsent, notApplicable, ...scoreFields.map(f=>f.value), feedback]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { editBaseline.current = formNow; }, [editingRecordId]);
+  const hasUnsavedEdits = !!editingRecordId && formNow !== editBaseline.current;
+  const guardLeave = (go:()=>void) => { if (!!editingRecordId && formNow !== editBaseline.current) setLeaveAction(() => go); else go(); };
+  useEffect(() => {
+    if (!hasUnsavedEdits) return;
+    const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [hasUnsavedEdits]);
+
+  // Every move to another student goes through here, so typed marks are kept.
+  const selectStudent = (next: any|null, test?: string) => guardLeave(() => {
+    if (next?.id !== selectedStudent?.id) { keepUnsavedMarks(); setSelectedStudent(next); }
+    if (test) { if (editingRecordId && next?.id === selectedStudent?.id) cancelEdit(); setAssessmentName(test); }
+  });
+  const goPrevStudent = () => { if (gradingIdx>0) selectStudent(gradingFilteredStudents[gradingIdx-1]); };
+  const goNextStudent = () => { if (gradingIdx>=0 && gradingIdx<gradingFilteredStudents.length-1) selectStudent(gradingFilteredStudents[gradingIdx+1]); };
+
+  // Who already has a record for the test being graded (not just any test).
+  const doneIds = useMemo(() => new Set(allGrades.filter(g=>g.assessment_name===assessmentName).map(g=>g.user_id)), [allGrades, assessmentName]);
+  const doneCount = gradingFilteredStudents.filter(s=>doneIds.has(s.id)).length;
+  // Saved for this test but not emailed, or edited since the email went.
+  const mailState = useMemo(() => {
+    const m: Record<string,'unsent'|'edited'> = {};
+    allGrades.forEach(g => {
+      if (g.assessment_name !== assessmentName) return;
+      try { const p = JSON.parse(g.score)||{}; if (p.notApplicable) return; if (p.emailed === false) m[g.user_id] = 'unsent'; else if (p.editedSinceEmail) m[g.user_id] = 'edited'; } catch {}
+    });
+    return m;
+  }, [allGrades, assessmentName]);
+  const unsentCount = gradingFilteredStudents.filter(s=>mailState[s.id]).length;
+
+  // The next student in the list, in order and wrapping round, with no record for
+  // this test. Follows the level, time and search filters.
+  const nextToGrade = (): any|null => {
+    const list = gradingFilteredStudents;
+    for (let k = 1; k <= list.length; k++) {
+      const st = list[(gradingIdx + k + list.length) % list.length];
+      if (st && st.id !== selectedStudent?.id && !doneIds.has(st.id)) return st;
+    }
+    return null;
+  };
+  const goNextToGrade = () => {
+    const next = nextToGrade();
+    if (next) selectStudent(next);
+    else showToast(`Everyone else in this list has a ${assessmentName} record.`, 'success');
+  };
 
   // Weight-independent performance trend for the currently selected student.
   const insights = useMemo(() => computeInsights(studentHistory), [studentHistory]);
@@ -288,16 +432,17 @@ export const GradingPortal: React.FC<{
   // and its preview so the student sees their record *after* this grade.
   const projectedInsights = useMemo(() => {
     if (!selectedStudent) return null;
-    if (notApplicable) return computeInsights(studentHistory);
-    if (studentHistory.some((h:any)=>h.assessment_name===assessmentName)) return computeInsights(studentHistory);
-    const tp = isAbsent ? 0 : (Number(scoreListening)||0)+(Number(scoreGrammar)||0)+(Number(scoreReading)||0)+(Number(scoreWriting)||0)+(Number(scoreSpeaking)||0);
-    const synthetic = {
-      assessment_name: assessmentName,
-      date_recorded: new Date().toISOString(),
-      score: JSON.stringify({ maxPoints, isAbsent, listening:Number(scoreListening)||0, grammar:Number(scoreGrammar)||0, reading:Number(scoreReading)||0, writing:Number(scoreWriting)||0, speaking:Number(scoreSpeaking)||0, totalPoints: tp }),
-    };
-    return computeInsights([synthetic, ...studentHistory]);
-  }, [selectedStudent, studentHistory, assessmentName, maxPoints, isAbsent, notApplicable, scoreListening, scoreGrammar, scoreReading, scoreWriting, scoreSpeaking]);
+    const nothingTyped = !isAbsent && scoreFields.every(f => f.value === '');
+    const tp = isAbsent ? 0 : calculateTotals().totalPoints;
+    const score = JSON.stringify({ maxPoints, isAbsent, notApplicable, listening:Number(scoreListening)||0, grammar:Number(scoreGrammar)||0, ...gvSplit(), reading:Number(scoreReading)||0, writing:Number(scoreWriting)||0, speaking:Number(scoreSpeaking)||0, totalPoints: tp });
+    // Editing a saved record: use the marks on screen in place of the saved ones.
+    if (editingRecordId) return computeInsights(upToTest(studentHistory, assessmentName).map((h:any) => h.id === editingRecordId ? { ...h, score } : h));
+    if (notApplicable || nothingTyped) return computeInsights(upToTest(studentHistory, assessmentName));
+    if (studentHistory.some((h:any)=>h.assessment_name===assessmentName)) return computeInsights(upToTest(studentHistory, assessmentName));
+    const synthetic = { assessment_name: assessmentName, date_recorded: new Date().toISOString(), score };
+    return computeInsights([synthetic, ...upToTest(studentHistory, assessmentName)]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedStudent, studentHistory, assessmentName, maxPoints, isAbsent, notApplicable, editingRecordId, scoreListening, scoreGrammar, scoreGram, scoreVocab, legacyGV, scoreReading, scoreWriting, scoreSpeaking]);
 
   // Term-at-a-glance: each test's status + the cumulative grade so far.
   // Grade so far = earned weight of tests taken / weight of tests taken (N/A excluded) × 100.
@@ -318,7 +463,7 @@ export const GradingPortal: React.FC<{
       const totalP = Number(p.totalPoints)||0;
       const earnedWeight = earnedFor(weight, totalP, maxP, !!p.isAbsent);
       const mastery = p.isAbsent ? 0 : (maxP? (totalP/maxP)*100 : 0);
-      return { name, status: (p.isAbsent?'absent':'graded') as const, weight, formative: formativeTest, mastery, earnedWeight };
+      return { name, status: (p.isAbsent?'absent':'graded') as 'absent'|'graded', weight, formative: formativeTest, mastery, earnedWeight };
     });
     const taken = tests.filter((t:any)=>t.status==='graded'||t.status==='absent');
     const assessedWeight = taken.reduce((s:number,t:any)=>s+(t.weight||0),0);
@@ -359,6 +504,18 @@ export const GradingPortal: React.FC<{
   // test with the term trend so the badge can say WHY a skill needs attention.
   const builderFlags = useMemo(() => computeFocusFlags(currentTestSignal, projectedInsights), [currentTestSignal, projectedInsights]);
 
+  // Records as Previous records shows them, with the weight each test has under
+  // the policy for its term. Older records still store the old weight.
+  const displayRecords = useMemo(() => studentHistory.map((h:any) => {
+    try {
+      const p = JSON.parse(h.score);
+      if (!p || typeof p !== 'object' || !('listening' in p) || p.notApplicable) return h;
+      const pol = policyOf(h, p);
+      return { ...h, score: JSON.stringify({ ...p, weight: String(pol.weight), earnedWeight: pol.earned }) };
+    } catch { return h; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [studentHistory]);
+
   const formatScoreDisplay = (score: any): string => {
     try {
       const parsed = typeof score === 'string' ? JSON.parse(score) : score;
@@ -379,29 +536,84 @@ export const GradingPortal: React.FC<{
 
   // ── Fetchers ──────────────────────────────────────────────────────────────
   const fetchAllGrades = async () => {
-    const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-    const {data} = await supabase.from('student_grades').select('*').eq('term',termLabel).order('created_at',{ascending:false});
-    if (data) setAllGrades(data);
+    const term = termLabel;
+    setAllGrades([]);
+    try {
+      const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
+      const {data,error} = await supabase.from('student_grades').select('*').eq('term',term).order('created_at',{ascending:false});
+      if (error) throw error;
+      if (termRef.current === term) setAllGrades(data||[]);
+    } catch (err) {
+      console.error('fetchAllGrades error:', err);
+      showToast(`Could not load the grades for ${term}. Refresh the page.`, 'error');
+    }
   };
   const fetchStudentHistory = async (id:string) => {
-    const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-    const {data} = await supabase.from('student_grades').select('*').eq('user_id',id).eq('term',termLabel).order('created_at',{ascending:false});
-    if (data) setStudentHistory(data);
+    const key = `${termLabel}|${id}`;
+    setHistoryErrorKey('');
+    setHistoryStore({key:'',rows:[]});
+    try {
+      const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
+      const {data,error} = await supabase.from('student_grades').select('*').eq('user_id',id).eq('term',termLabel).order('created_at',{ascending:false});
+      if (error) throw error;
+      if (historyKeyRef.current === key) setHistoryStore({key,rows:data||[]}); // ignore a reply for a student no longer on screen
+    } catch (err) {
+      console.error('fetchStudentHistory error:', err);
+      if (historyKeyRef.current !== key) return;
+      setHistoryErrorKey(key);
+      showToast("Could not load this student's records.", 'error');
+    }
   };
 
   // ── Draft management (localStorage only) ──────────────────────────────────
   const makeDraftKey = (sid:string, aName:string) => `ll_draft_${termLabel}_${sid}_${aName}`;
+  const readDraft = (key:string): any => { try { return JSON.parse(localStorage.getItem(key)||'null'); } catch { return null; } };
+
+  // Writes the form to this student's draft. If an earlier draft exists and was
+  // not restored first, boxes left empty keep the earlier marks, so typing one
+  // new mark cannot erase the others.
+  const writeDraft = (): boolean => {
+    const key = makeDraftKey(selectedStudent.id, assessmentName);
+    const draft: any = { maxPoints, isAbsent, notApplicable, scoreListening, scoreGram, scoreVocab, legacyGV, scoreReading, scoreWriting, scoreSpeaking, teacherNotes, builderNote, feedback };
+    const old = readDraft(key);
+    if (old && loadedDraftKey.current !== key) {
+      ['scoreListening','scoreReading','scoreWriting','scoreSpeaking','teacherNotes','builderNote','feedback'].forEach(k => { if (!draft[k]) draft[k] = old[k] || ''; });
+      if (!scoreGram && !scoreVocab && legacyGV === null) {
+        draft.scoreGram = old.scoreGram || ''; draft.scoreVocab = old.scoreVocab || '';
+        draft.legacyGV = old.legacyGV ?? (old.scoreGram == null && old.scoreVocab == null && old.scoreGrammar ? old.scoreGrammar : null);
+      } else if (legacyGV === null) {
+        draft.scoreGram = scoreGram || old.scoreGram || ''; draft.scoreVocab = scoreVocab || old.scoreVocab || '';
+      }
+    }
+    draft.scoreGrammar = draft.legacyGV !== null ? draft.legacyGV
+      : (draft.scoreGram === '' && draft.scoreVocab === '') ? '' : String((Number(draft.scoreGram)||0) + (Number(draft.scoreVocab)||0));
+    if (old) { const { savedAt: _s, ...rest } = old; if (JSON.stringify(rest) === JSON.stringify(draft)) return true; } // nothing new
+    try { localStorage.setItem(key, JSON.stringify({ ...draft, savedAt: new Date().toISOString() })); }
+    catch { showToast('This browser could not save the draft.', 'error'); return false; }
+    bumpDraft();
+    return true;
+  };
 
   const handleSaveDraft = () => {
-    if (!selectedStudent) return;
-    const draft = { isAbsent, scoreListening, scoreGrammar, scoreGram, scoreVocab, legacyGV, scoreReading, scoreWriting, scoreSpeaking, teacherNotes, builderNote, savedAt: new Date().toISOString() };
-    localStorage.setItem(makeDraftKey(selectedStudent.id, assessmentName), JSON.stringify(draft));
-    bumpDraft();
+    if (!selectedStudent || !writeDraft()) return;
+    loadedDraftKey.current = makeDraftKey(selectedStudent.id, assessmentName);
     showToast(`Scores saved for ${selectedStudent.full_name}!`, 'success');
   };
 
+  // Called when leaving a student. Anything typed but not saved becomes a draft.
+  const keepUnsavedMarks = (quiet?: boolean) => {
+    if (!selectedStudent || editingRecordId || hasBeenGraded) return;
+    if (![...scoreFields.map(f=>f.value), teacherNotes, builderNote, feedback].some(v => v.trim())) return;
+    const before = localStorage.getItem(makeDraftKey(selectedStudent.id, assessmentName));
+    if (!writeDraft() || quiet || isSubmitting) return;
+    if (localStorage.getItem(makeDraftKey(selectedStudent.id, assessmentName)) !== before) showToast(`Unsaved marks for ${selectedStudent.full_name} kept as a draft.`, 'success');
+  };
+
   const handleLoadDraft = (draft:any) => {
+    if (!selectedStudent) return;
+    if (draft.maxPoints) setMaxPoints(String(draft.maxPoints));
     setIsAbsent(draft.isAbsent || false);
+    setNotApplicable(draft.notApplicable || false);
     setScoreListening(draft.scoreListening || '');
     if (draft.scoreGram != null || draft.scoreVocab != null) {
       setLegacyGV(draft.legacyGV ?? null);
@@ -412,12 +624,15 @@ export const GradingPortal: React.FC<{
     setScoreSpeaking(draft.scoreSpeaking || '');
     setTeacherNotes(draft.teacherNotes   || '');
     setBuilderNote(draft.builderNote     || '');
+    if (draft.feedback) setFeedback(draft.feedback);
+    loadedDraftKey.current = makeDraftKey(selectedStudent.id, assessmentName);
     showToast('Draft scores loaded!', 'success');
   };
 
   const handleDiscardDraft = () => {
     if (!selectedStudent) return;
     localStorage.removeItem(makeDraftKey(selectedStudent.id, assessmentName));
+    loadedDraftKey.current = '';
     bumpDraft();
     showToast('Draft discarded.', 'success');
   };
@@ -431,29 +646,31 @@ export const GradingPortal: React.FC<{
     bumpDraft();
   };
 
-  // ── Delete (inbox + students + records) ───────────────────────────────────
+  // ── Add a student ─────────────────────────────────────────────────────────
   const handleAddStudentToRoster = async () => {
+    if (isAddingStudent) return;
     if (!manualName.trim()||!manualEmail.trim()){showToast('Please enter Name and Email.','error');return;}
+    setIsAddingStudent(true);
     try {
       const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-      const {data,error} = await supabase.from('profiles').insert([{id:crypto.randomUUID(),full_name:manualName,email:manualEmail,is_admin:false,is_manual:true,course_level:manualLevel,class_time:manualTime}]).select().single();
+      const {data,error} = await supabase.from('profiles').insert([{id:crypto.randomUUID(),full_name:manualName.trim(),email:manualEmail.trim(),is_admin:false,is_manual:true,course_level:manualLevel,class_time:manualTime}]).select().single();
       if (error) throw error;
       showToast(`${manualName} added!`,'success');
-      setStudents(prev=>[...prev,data].sort((a,b)=>a.full_name.localeCompare(b.full_name)));
+      setStudents(prev=>[...prev,data].sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||'')));
       setGradingRosterMode('directory'); setManualName(''); setManualEmail('');
-    } catch {showToast('Failed to add student.','error');}
+    } catch {showToast('Failed to add student.','error');} finally {setIsAddingStudent(false);}
   };
 
   // ── Archive / Restore (non-destructive; hides from Grading Portal only) ─────
   // Optimistic: we flip is_archived in local state immediately, then persist.
   // If the DB write fails, we revert the local change so the UI stays honest.
   const handleArchiveStudent = async (id:string, name:string) => {
-    if (selectedStudent?.id===id) setSelectedStudent(null); // archived student leaves the active list
+    if (selectedStudent?.id===id) { keepUnsavedMarks(); setSelectedStudent(null); } // archived student leaves the active list
     setStudents(prev=>prev.map(s=>s.id===id?{...s,is_archived:true}:s));
     try {
       const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-      const {error} = await supabase.from('profiles').update({is_archived:true}).eq('id',id);
-      if (error) throw error;
+      const {data,error} = await supabase.from('profiles').update({is_archived:true}).eq('id',id).select('id');
+      if (error || !data?.length) throw error || new Error('Nothing was updated');
       showToast(`${name} archived.`,'success');
     } catch {
       setStudents(prev=>prev.map(s=>s.id===id?{...s,is_archived:false}:s)); // revert
@@ -465,8 +682,8 @@ export const GradingPortal: React.FC<{
     setStudents(prev=>prev.map(s=>s.id===id?{...s,is_archived:false}:s));
     try {
       const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-      const {error} = await supabase.from('profiles').update({is_archived:false}).eq('id',id);
-      if (error) throw error;
+      const {data,error} = await supabase.from('profiles').update({is_archived:false}).eq('id',id).select('id');
+      if (error || !data?.length) throw error || new Error('Nothing was updated');
       showToast(`${name} restored to active.`,'success');
     } catch {
       setStudents(prev=>prev.map(s=>s.id===id?{...s,is_archived:true}:s)); // revert
@@ -486,9 +703,9 @@ export const GradingPortal: React.FC<{
     setIsSavingProfile(true);
     try {
       const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-      const {data,error} = await supabase.from('profiles').update({full_name:editProfileName,email:editProfileEmail,course_level:editProfileLevel,class_time:editProfileTime}).eq('id',selectedStudent.id).select().single();
+      const {data,error} = await supabase.from('profiles').update({full_name:editProfileName.trim(),email:editProfileEmail.trim(),course_level:editProfileLevel,class_time:editProfileTime}).eq('id',selectedStudent.id).select().single();
       if (error) throw error;
-      setStudents(prev=>prev.map(s=>s.id===selectedStudent.id?data:s)); setSelectedStudent(data); setIsEditingProfile(false);
+      setStudents(prev=>prev.map(s=>s.id===data.id?data:s)); setSelectedStudent((cur:any)=>cur?.id===data.id?data:cur); setIsEditingProfile(false);
       showToast('Profile updated.','success');
     } catch {showToast('Failed to update.','error');} finally {setIsSavingProfile(false);}
   };
@@ -501,8 +718,10 @@ export const GradingPortal: React.FC<{
 
   // Loads a saved record back into the main grading panel so it can be edited
   // with the full tools (score fields, Quick builder, AI). Saving updates it.
-  const loadRecordToForm = (rec:any) => {
+  const loadRecordToForm = (rec:any) => guardLeave(() => {
+    keepUnsavedMarks(); // marks typed for another test are not lost
     let p:any={}; try{p=JSON.parse(rec.score)||{};}catch{}
+    clearForm();
     if (rec.assessment_name !== assessmentName) skipAutoDefaults.current = true;
     setAssessmentName(rec.assessment_name);
     setMaxPoints(String(p.maxPoints??'50'));
@@ -516,49 +735,52 @@ export const GradingPortal: React.FC<{
     setScoreWriting(p.notApplicable||p.isAbsent?'':String(p.writing??''));
     setScoreSpeaking(p.notApplicable||p.isAbsent?'':String(p.speaking??''));
     setFeedback(rec.feedback||'');
-    setBuilderOpen(false);
     setEditingRecordId(rec.id);
     if (typeof window!=='undefined') window.scrollTo({top:0,behavior:'smooth'});
-  };
+  });
   const cancelEdit = () => {
     setEditingRecordId(null);
-    setIsAbsent(false); setNotApplicable(false);
-    setScoreListening(''); setScoreGrammar(''); setScoreReading(''); setScoreWriting(''); setScoreSpeaking('');
-    setFeedback(''); setBuilderOpen(false);
+    setMaxPoints(DEFAULT_MAX[assessmentName] || '100');
+    clearForm();
   };
+
+  // The marks on screen as the JSON stored in student_grades.score.
+  const buildScoreJson = (emailed?: boolean, editedSinceEmail?: boolean): string => {
+    const zeros = { listening:0, grammar:0, reading:0, writing:0, speaking:0, totalPoints:0, earnedWeight:0 };
+    if (notApplicable) return JSON.stringify({ weight: assessmentWeight, maxPoints, notApplicable: true, isAbsent: false, emailed, ...zeros });
+    if (isAbsent)      return JSON.stringify({ weight: assessmentWeight, maxPoints, isAbsent: true, emailed, editedSinceEmail, ...zeros });
+    const { totalPoints, earnedWeight } = calculateTotals();
+    return JSON.stringify({ weight: assessmentWeight, maxPoints, isAbsent: false, emailed, editedSinceEmail, listening: Number(scoreListening)||0, grammar: Number(scoreGrammar)||0, ...gvSplit(), reading: Number(scoreReading)||0, writing: Number(scoreWriting)||0, speaking: Number(scoreSpeaking)||0, totalPoints, earnedWeight });
+  };
+
   // Saves edits from the main form back onto the existing record (keeps its
   // emailed/unsent state). No email is sent here — use Send afterward if needed.
   const handleSaveRecordUpdate = async (recordId:string) => {
+    if (isUpdatingRecord || cannotSave()) return;
+    const version = formVersion.current;
     setIsUpdatingRecord(true);
     try {
       const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
       const prev = studentHistory.find(h=>h.id===recordId);
       let pPrev:any={}; try{pPrev=JSON.parse(prev?.score||'{}')||{};}catch{}
-      const wasEmailed = pPrev.emailed !== false; // preserve sent/unsent state
-      const { totalPoints, earnedWeight } = calculateTotals();
-      const scoreJson = JSON.stringify(
-        notApplicable
-          ? { weight: assessmentWeight, maxPoints, notApplicable: true, isAbsent: false, emailed: wasEmailed, listening:0, grammar:0, reading:0, writing:0, speaking:0, totalPoints:0, earnedWeight:0 }
-          : isAbsent
-          ? { weight: assessmentWeight, maxPoints, isAbsent: true, emailed: wasEmailed, listening:0, grammar:0, reading:0, writing:0, speaking:0, totalPoints:0, earnedWeight:0 }
-          : { weight: assessmentWeight, maxPoints, isAbsent: false, emailed: wasEmailed, listening: Number(scoreListening)||0, grammar: Number(scoreGrammar)||0, ...gvSplit(), reading: Number(scoreReading)||0, writing: Number(scoreWriting)||0, speaking: Number(scoreSpeaking)||0, totalPoints, earnedWeight }
-      );
+      // Preserve sent/unsent. Old records have no flag and were emailed; a
+      // "not applicable" record has no flag because it never was.
+      const wasEmailed = pPrev.notApplicable ? pPrev.emailed === true : pPrev.emailed !== false;
+      // The student holds the emailed version. If this edit changes it, say so
+      // until it is sent again.
+      const now = JSON.parse(buildScoreJson());
+      const changed = feedback !== (prev?.feedback||'') || !!now.isAbsent !== !!pPrev.isAbsent
+        || ['maxPoints','listening','grammar','grammarOnly','vocab','reading','writing','speaking'].some(k => (Number(now[k])||0) !== (Number(pPrev[k])||0));
+      const scoreJson = buildScoreJson(wasEmailed, wasEmailed && (changed || !!pPrev.editedSinceEmail) ? true : undefined);
       const {data,error} = await supabase.from('student_grades').update({score:scoreJson,feedback}).eq('id',recordId).select().single();
       if (error) throw error;
       setAllGrades(prev=>prev.map(g=>g.id===recordId?data:g)); setStudentHistory(prev=>prev.map(g=>g.id===recordId?data:g));
-      cancelEdit();
-      showToast('Record updated.','success');
+      if (formVersion.current === version) cancelEdit(); // still on this record
+      showToast(wasEmailed && changed && !notApplicable ? 'Record updated. The student still has the earlier email.' : 'Record updated.','success');
     } catch {showToast('Failed to update.','error');} finally {setIsUpdatingRecord(false);}
   };
 
-  // ── Grading & math ────────────────────────────────────────────────────────
-  const calculateTotals = () => {
-    if (isAbsent || notApplicable) return {totalPoints:0, earnedWeight:0};
-    const tp = (Number(scoreListening)||0)+(Number(scoreGrammar)||0)+(Number(scoreReading)||0)+(Number(scoreWriting)||0)+(Number(scoreSpeaking)||0);
-    return {totalPoints:tp, earnedWeight:(tp/Number(maxPoints))*Number(assessmentWeight)};
-  };
-
-
+  // ── Feedback plan ─────────────────────────────────────────────────────────
   // The plan for the student on screen: which skill is weakest, which lessons
   // are suggested, and the email that would be written.
   const feedbackPlan = useMemo(() => {
@@ -621,12 +843,21 @@ export const GradingPortal: React.FC<{
 
   const handleGenerateFeedback = async () => {
     if (!selectedStudent) return;
+    const why = marksProblem();
+    if (why) { showToast(why, 'error'); return; }
+    if (!mayReplaceFeedback('ai')) return;
+    const version = formVersion.current, test = assessmentName, textBefore = feedback, who = selectedStudent.full_name;
     setIsGenerating(true);
     try {
       const pm = "Please vary vocabulary and structure. Do not use 'I was particularly impressed'. Be specific about scores.";
-      const draft = await generateStudentFeedback(selectedStudent.full_name, assessmentName, getFormattedScores(), teacherNotes+'\n\n'+pm+insightsForAI(insights, assessmentName === 'Final Test'));
-      if (draft && String(draft).trim()) {
-        setFeedback(draft);
+      const draft = await generateStudentFeedback(selectedStudent.full_name, assessmentName, getFormattedScores(), teacherNotes+'\n\n'+pm+insightsForAI(projectedInsights, assessmentName === 'Final Test'));
+      if (formVersion.current !== version || testRef.current !== test) {
+        // The teacher moved on while the AI was writing: this text is not for the form now on screen.
+        showToast(`The AI draft for ${who} was not used because you moved on.`, 'error');
+      } else if (feedbackRef.current !== textBefore) {
+        showToast('You typed feedback while the AI was writing, so yours was kept.', 'error');
+      } else if (draft && String(draft).trim()) {
+        setAutoFeedback(draft);
       } else {
         showToast('AI could not generate feedback right now. Please try again.', 'error');
       }
@@ -648,11 +879,10 @@ export const GradingPortal: React.FC<{
     setBuilderStrengths(new Set(sig ? [...sig.strongKeys] : []));
     const amber = Object.entries(builderFlags).filter(([,f]:any)=>f.tone==='amber').map(([k])=>k);
     setBuilderExpanded(new Set(amber.length ? amber : (sig ? [...sig.focusKeys] : [])));
-    setBuilderTipsSel(new Set());
-    setBuilderNote('');
+    setBuilderTipsSel(new Set()); // the personal note stays: it may come from a draft
     setBuilderGeneralSel(new Set());
     setBuilderConfirmReplace(false);
-    setBuilderUseOpening(true);
+    setBuilderUseOpening(false);
     setBuilderUseClosing(true);
     setBuilderEditing(false);
     setBuilderOpen(true);
@@ -661,17 +891,20 @@ export const GradingPortal: React.FC<{
     // Guard: never silently wipe feedback the teacher already wrote or edited.
     // First press arms the confirmation; the button relabels itself; second
     // press replaces. Any other builder action disarms it.
-    if (feedback.trim() && !builderConfirmReplace) { setBuilderConfirmReplace(true); return; }
+    if (builderUseOpening) { const why = marksProblem(); if (why) { showToast(why, 'error'); return; } }
+    if (feedback.trim() && feedback !== lastAutoText.current && !builderConfirmReplace) { setBuilderConfirmReplace(true); return; }
     setBuilderConfirmReplace(false);
     const parts: string[] = [];
-    const first = (selectedStudent?.full_name||'').split(' ')[0] || selectedStudent?.full_name || 'there';
+    const first = greetingName(selectedStudent?.full_name||''); // the same name the email uses
     const { totalPoints } = calculateTotals();
-    const listJoin = (arr:string[]) => arr.length===1 ? arr[0] : arr.slice(0,-1).join(', ')+', and '+arr[arr.length-1];
+    const listJoin = (arr:string[]) => arr.length===1 ? arr[0] : arr.length===2 ? arr.join(' and ') : arr.slice(0,-1).join(', ')+', and '+arr[arr.length-1];
     const seed = `${selectedStudent?.id||''}|${assessmentName}|${builderVaryNonce}`;
 
-    if (builderUseOpening) {
+    if (builderUseOpening && isAbsent) {
+      parts.push(`Hi ${first}, you were absent for the ${assessmentName}.`);
+    } else if (builderUseOpening) {
       const tpl = seededPick(feedbackTips['_openers']||[], seed+'|open') || 'Hi {name}, you scored {score} on your {test}.';
-      parts.push(tpl.replace('{name}', first).replace('{score}', `${totalPoints}/${maxPoints}`).replace('{test}', assessmentName));
+      parts.push(tpl.split('{name}').join(first).split('{score}').join(`${totalPoints}/${maxPoints}`).split('{test}').join(assessmentName));
     }
 
     const praised = INSIGHT_SKILLS.filter(s=>builderStrengths.has(s.key));
@@ -684,7 +917,7 @@ export const GradingPortal: React.FC<{
     (feedbackTips['_general']||[]).filter(g=>builderGeneralSel.has(g)).forEach(g=>parts.push(g));
 
     const groups = INSIGHT_SKILLS
-      .map(sk => ({ label: sk.label.toLowerCase(), tips: (feedbackTips[sk.key]||[]).filter(t=>builderTipsSel.has(`${sk.key}::${t}`)) }))
+      .map(sk => ({ label: sk.key==='grammar' ? 'grammar and vocabulary' : sk.label.toLowerCase(), tips: (feedbackTips[sk.key]||[]).filter(t=>builderTipsSel.has(`${sk.key}::${t}`)) }))
       .filter(g => g.tips.length);
     if (groups.length === 1) {
       parts.push(`To keep improving your ${groups[0].label}, ${listJoin(groups[0].tips)}.`);
@@ -697,7 +930,7 @@ export const GradingPortal: React.FC<{
       const bank = assessmentName === 'Final Test' ? (feedbackTips['_closersFinal']||[]) : (feedbackTips['_closers']||[]);
       parts.push(seededPick(bank, seed+'|close') || `Keep up the good work, and let me know if you'd like extra practice on any of this.`);
     }
-    setFeedback(parts.join(' '));
+    setAutoFeedback(parts.join(' '));
     setBuilderOpen(false);
   };
   const toggleSet = (setter:any, value:string) => setter((prev:Set<string>)=>{ const n=new Set(prev); n.has(value)?n.delete(value):n.add(value); return n; });
@@ -706,64 +939,90 @@ export const GradingPortal: React.FC<{
   const editTip   = (skill:string, i:number, text:string) => { const arr=[...(feedbackTips[skill]||[])]; arr[i]=text; saveFeedbackTips({...feedbackTips,[skill]:arr}); };
   const addTip    = (skill:string) => saveFeedbackTips({...feedbackTips,[skill]:[...(feedbackTips[skill]||[]),'']});
 
+  // Adds one record for the student and test on screen. Returns it, or null after
+  // showing the error.
+  const insertGrade = async (supabase:any, scoreJson:string, feedbackText:string): Promise<any|null> => {
+    const {data:inserted,error} = await supabase.from('student_grades').insert([{user_id:selectedStudent.id,term:termLabel,assessment_name:assessmentName,score:scoreJson,feedback:feedbackText,date_recorded:new Date().toISOString()}]).select().single();
+    if (error?.code === '23505') { // the database allows one record per student, term and test
+      showToast(`${selectedStudent.full_name} already has a ${assessmentName} record. It has been loaded.`,'error');
+      fetchStudentHistory(selectedStudent.id);
+      return null;
+    }
+    if (error || !inserted) { showToast(`DB Error: ${error?.message||'the record was not saved'}`,'error'); return null; }
+    if (termRef.current === termLabel) setAllGrades(prev=>[inserted,...prev]);
+    setStudentHistory(prev=>[inserted,...prev], historyKey);
+    clearDraftAfterSubmit();
+    return inserted;
+  };
+
+  // Sends through the send-email function. When it refuses, its own reason is
+  // passed on instead of "non-2xx status code".
+  const sendResultEmail = async (supabase:any, subject:string, html:string, text:string) => {
+    const { error } = await supabase.functions.invoke('send-email',{body:{toEmail:String(selectedStudent.email).trim(),studentName:'',subject,html,text,replyTo:'dr.chouit@litnlearn.com'}});
+    if (!error) return;
+    let why = error.message;
+    try { const b = await error.context?.json?.(); if (b?.error) why = b.error; } catch {}
+    throw new Error(why || 'unknown reason');
+  };
+
+  // Marks a record as emailed, once the email has really gone.
+  const markEmailed = async (supabase:any, recordId:string, score:any): Promise<boolean> => {
+    const newScore = JSON.stringify({ ...score, emailed: true, editedSinceEmail: undefined });
+    setStudentHistory(prev=>prev.map(h=>h.id===recordId?{...h,score:newScore}:h));
+    setAllGrades(prev=>prev.map(h=>h.id===recordId?{...h,score:newScore}:h));
+    const {data,error} = await supabase.from('student_grades').update({score:newScore}).eq('id',recordId).select('id');
+    if (!error && data?.length) return true;
+    showToast('The email was sent, but the record could not be marked as sent. Do not send it again.','error');
+    return false;
+  };
+
+  // Shared start and end of the three save buttons.
+  // andNext: then open the next student without a record for this test.
+  const runSubmit = async (work:(supabase:any)=>Promise<boolean>, andNext = false) => {
+    if (!selectedStudent || !assessmentName || isSubmitting || cannotSave()) return;
+    const version = formVersion.current;
+    setIsSubmitting(true);
+    try {
+      const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
+      const saved = await work(supabase);
+      // Clear the form only if it still belongs to the student just saved.
+      if (saved && formVersion.current === version) {
+        clearForm();
+        if (andNext) {
+          const next = nextToGrade();
+          if (next) setSelectedStudent(next);
+          else showToast(`That was the last one: everyone in this list has a ${assessmentName} record.`,'success');
+        }
+      }
+    } catch (err) {
+      console.error('save error:', err);
+      showToast('The grade was not saved. Please try again.','error');
+    } finally { setIsSubmitting(false); }
+  };
+
   // Records a test as "Not applicable" for this student (enrolled later): no scores,
   // no email, excluded from grade and trend. Stored via a flag in the score JSON.
-  const recordNotApplicable = async () => {
-    if (!selectedStudent||!assessmentName) return;
-    setIsSubmitting(true);
-    const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-    const scoreJson = JSON.stringify({ weight: assessmentWeight, maxPoints, notApplicable: true, isAbsent: false, listening: 0, grammar: 0, reading: 0, writing: 0, speaking: 0, totalPoints: 0, earnedWeight: 0 });
-    const {data:inserted,error} = await supabase.from('student_grades').insert([{user_id:selectedStudent.id,term:termLabel,assessment_name:assessmentName,score:scoreJson,feedback:'',date_recorded:new Date().toISOString()}]).select().single();
-    if (error){setIsSubmitting(false);showToast(`DB Error: ${error.message}`,'error');return;}
-    if (inserted){setAllGrades(prev=>[inserted,...prev]);setStudentHistory(prev=>[inserted,...prev]);}
+  const recordNotApplicable = (andNext = false) => runSubmit(async (supabase) => {
+    if (!await insertGrade(supabase, buildScoreJson(), '')) return false;
     showToast(`${assessmentName} marked not applicable for ${selectedStudent.full_name}.`,'success');
-    setIsSubmitting(false);
-    clearDraftAfterSubmit();
-    setAssessmentName('First Test');setMaxPoints('50');setIsAbsent(false);setNotApplicable(false);
-    setScoreListening('');setScoreGrammar('');setScoreReading('');setScoreWriting('');setScoreSpeaking('');setTeacherNotes('');setFeedback('');setEmailFocus('auto');
-  };
+    return true;
+  }, andNext);
 
   // Saves the grade to the database WITHOUT emailing the student. Records with
   // emailed:false so it shows as "not emailed yet" and can be sent later.
-  const saveGradeOnly = async () => {
-    if (!selectedStudent||!assessmentName) return;
-    setIsSubmitting(true);
-    const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-    const { totalPoints, earnedWeight } = calculateTotals();
-    const scoreJson = JSON.stringify(
-      isAbsent
-        ? { weight: assessmentWeight, maxPoints, isAbsent: true, emailed: false, listening: 0, grammar: 0, reading: 0, writing: 0, speaking: 0, totalPoints: 0, earnedWeight: 0 }
-        : { weight: assessmentWeight, maxPoints, isAbsent: false, emailed: false, listening: Number(scoreListening)||0, grammar: Number(scoreGrammar)||0, ...gvSplit(), reading: Number(scoreReading)||0, writing: Number(scoreWriting)||0, speaking: Number(scoreSpeaking)||0, totalPoints, earnedWeight }
-    );
-    const {data:inserted,error} = await supabase.from('student_grades').insert([{user_id:selectedStudent.id,term:termLabel,assessment_name:assessmentName,score:scoreJson,feedback,date_recorded:new Date().toISOString()}]).select().single();
-    if (error){setIsSubmitting(false);showToast(`DB Error: ${error.message}`,'error');return;}
-    if (inserted){setAllGrades(prev=>[inserted,...prev]);setStudentHistory(prev=>[inserted,...prev]);}
+  const saveGradeOnly = (andNext = false) => runSubmit(async (supabase) => {
+    if (!await insertGrade(supabase, buildScoreJson(false), feedback)) return false;
     showToast(`Grade saved for ${selectedStudent.full_name} — not emailed yet.`,'success');
-    setIsSubmitting(false);
-    clearDraftAfterSubmit();
-    setAssessmentName('First Test');setMaxPoints('50');setIsAbsent(false);setNotApplicable(false);
-    setScoreListening('');setScoreGrammar('');setScoreReading('');setScoreWriting('');setScoreSpeaking('');setTeacherNotes('');setFeedback('');setEmailFocus('auto');
-  };
+    return true;
+  }, andNext);
 
-  // submitGrade saves a JSON object to the DB, then emails via the shared
-  // buildResultEmail() template (same one the preview uses).
-  const submitGrade = async () => {
-    if (!selectedStudent||!assessmentName) return;
-    setIsSubmitting(true);
-    const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-
-    // Build the JSON score object — this is what gets stored in Supabase
-    const { totalPoints, earnedWeight } = calculateTotals();
-    const scoreJson = JSON.stringify(
-      isAbsent
-        ? { weight: assessmentWeight, maxPoints, isAbsent: true, emailed: true, listening: 0, grammar: 0, reading: 0, writing: 0, speaking: 0, totalPoints: 0, earnedWeight: 0 }
-        : { weight: assessmentWeight, maxPoints, isAbsent: false, emailed: true, listening: Number(scoreListening)||0, grammar: Number(scoreGrammar)||0, ...gvSplit(), reading: Number(scoreReading)||0, writing: Number(scoreWriting)||0, speaking: Number(scoreSpeaking)||0, totalPoints, earnedWeight }
-    );
-
-    const {data:inserted,error} = await supabase.from('student_grades').insert([{user_id:selectedStudent.id,term:termLabel,assessment_name:assessmentName,score:scoreJson,feedback,date_recorded:new Date().toISOString()}]).select().single();
-    if (error){setIsSubmitting(false);showToast(`DB Error: ${error.message}`,'error');return;}
-    if (inserted){setAllGrades(prev=>[inserted,...prev]);setStudentHistory(prev=>[inserted,...prev]);}
-
+  // Saves the grade as "not emailed", sends the email through the shared
+  // buildResultEmail() template (same one the preview uses), and only then marks
+  // it as emailed. If the email fails, the record offers "Preview & send email".
+  const submitGrade = (andNext = false) => runSubmit(async (supabase) => {
+    const scoreJson = buildScoreJson(false);
+    const inserted = await insertGrade(supabase, scoreJson, feedback);
+    if (!inserted) return false;
     try {
       const isFinalSend = assessmentName === 'Final Test';
       // No term review on the Final: students join late, transfer and skip
@@ -778,52 +1037,29 @@ export const GradingPortal: React.FC<{
         scores: { listening:Number(scoreListening)||0, grammar:Number(scoreGrammar)||0, ...gvSplit(), reading:Number(scoreReading)||0, writing:Number(scoreWriting)||0, speaking:Number(scoreSpeaking)||0 },
         narrative, feedback: feedback||'',
       });
-      const { error: emailError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject: `Your ${assessmentName} results`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
-      if (emailError) throw new Error(emailError.message);
-      showToast(`Grade recorded and emailed to ${selectedStudent.email}!`,'success');
-    } catch {showToast('Grade recorded, but email failed.','error');}
-    finally {
-      setIsSubmitting(false);
-      clearDraftAfterSubmit();
-      setAssessmentName('First Test');setMaxPoints('50');setIsAbsent(false);setNotApplicable(false);
-      setScoreListening('');setScoreGrammar('');setScoreReading('');setScoreWriting('');setScoreSpeaking('');setTeacherNotes('');setFeedback('');setEmailFocus('auto');
+      await sendResultEmail(supabase, `Your ${assessmentName} results`, html, text);
+    } catch (err:any) {
+      console.error('submitGrade email error:', err);
+      showToast(`Grade saved, but the email to ${selectedStudent.full_name} failed: ${err?.message||'unknown reason'}`,'error');
+      return true;
     }
-  };
+    if (await markEmailed(supabase, inserted.id, JSON.parse(scoreJson))) showToast(`Grade recorded and emailed to ${selectedStudent.email}!`,'success');
+    return true;
+  }, andNext);
 
-  // handleResendEmail re-sends a stored record through the shared buildResultEmail() template.
-  const handleResendEmail = async (rec:any) => {
-    if (!selectedStudent) return;
-    setIsSubmitting(true);
-    try {
-      const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
-      let p:any={}; try{p=JSON.parse(rec.score)||{};}catch{}
-      const pol = policyOf(rec, p);
-      const isFinalRec = rec.assessment_name === 'Final Test';
-      const narrative = (p.isAbsent || isFinalRec) ? '' : buildProgressEmailText(insights);
-      const { html, text } = buildResultEmail({
-        studentName: selectedStudent.full_name, assessmentName: rec.assessment_name, weightPct: pol.weight,
-        isAbsent: !!p.isAbsent, isFinal: isFinalRec, formative: pol.formative,
-        rawScore: Number(p.totalPoints)||0, maxPoints: Number(p.maxPoints)||0, earnedWeight: pol.earned,
-        scores: { listening:Number(p.listening)||0, grammar:Number(p.grammar)||0, ...splitOf(p), reading:Number(p.reading)||0, writing:Number(p.writing)||0, speaking:Number(p.speaking)||0 },
-        narrative, feedback: rec.feedback||'',
-      });
-      const { error: resendError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject:`Your ${rec.assessment_name} results (resent)`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
-      if (resendError) throw new Error(resendError.message);
-      showToast(`Grade resent to ${selectedStudent.email}!`,'success');
-    } catch {showToast('Failed to resend.','error');} finally {setIsSubmitting(false);}
-  };
-
-  // Sends the grade email for a record that was saved-but-not-emailed, then marks
-  // it emailed:true in the database and local state.
+  // Emails a saved record (always after the preview): the first send, a resend,
+  // or an updated version after an edit. Marks it as emailed once it has gone.
   const handleSendRecord = async (rec:any) => {
-    if (!selectedStudent) return;
+    if (!selectedStudent || isSubmitting || cannotEmail()) return;
     setIsSubmitting(true);
     try {
       const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
       let parsed:any={}; try{parsed=JSON.parse(rec.score)||{};}catch{}
+      if (parsed.notApplicable) { showToast('This test is marked not applicable, so there is nothing to email.','error'); return; }
       const pol = policyOf(rec, parsed);
+      const again = parsed.emailed !== false;
       const isFinalRec = rec.assessment_name === 'Final Test';
-      const narrative = (parsed.isAbsent || isFinalRec) ? '' : buildProgressEmailText(insights);
+      const narrative = (parsed.isAbsent || isFinalRec) ? '' : buildProgressEmailText(computeInsights(upToTest(studentHistory, rec.assessment_name)));
       const { html, text } = buildResultEmail({
         studentName: selectedStudent.full_name, assessmentName: rec.assessment_name, weightPct: pol.weight,
         isAbsent: !!parsed.isAbsent, isFinal: isFinalRec, formative: pol.formative,
@@ -831,22 +1067,22 @@ export const GradingPortal: React.FC<{
         scores: { listening:Number(parsed.listening)||0, grammar:Number(parsed.grammar)||0, ...splitOf(parsed), reading:Number(parsed.reading)||0, writing:Number(parsed.writing)||0, speaking:Number(parsed.speaking)||0 },
         narrative, feedback: rec.feedback||'',
       });
-      const { error: sendError } = await supabase.functions.invoke('send-email',{body:{toEmail:selectedStudent.email,studentName:'',subject:`Your ${rec.assessment_name} results`,html,text,replyTo:'dr.chouit@litnlearn.com'}});
-      if (sendError) throw new Error(sendError.message);
-      parsed.emailed = true;
+      await sendResultEmail(supabase, `Your ${rec.assessment_name} results${again ? (parsed.editedSinceEmail ? ' (updated)' : ' (resent)') : ''}`, html, text);
       // A record saved before the policy change still says 10%; store what it
       // is actually worth now, so Previous records shows the right figure.
       parsed.weight = String(pol.weight);
       parsed.earnedWeight = pol.earned;
-      const newScore = JSON.stringify(parsed);
-      await supabase.from('student_grades').update({score:newScore}).eq('id', rec.id);
-      setStudentHistory(prev=>prev.map(h=>h.id===rec.id?{...h,score:newScore}:h));
-      setAllGrades(prev=>prev.map(h=>h.id===rec.id?{...h,score:newScore}:h));
-      showToast(`Grade emailed to ${selectedStudent.email}!`,'success');
-    } catch {showToast('Failed to send email.','error');} finally {setIsSubmitting(false);}
+      if (await markEmailed(supabase, rec.id, parsed)) showToast(`Grade ${again?'resent':'emailed'} to ${selectedStudent.email}!`,'success');
+    } catch (err:any) {
+      console.error('handleSendRecord error:', err);
+      showToast(`The email was not sent: ${err?.message||'unknown reason'}`,'error');
+    } finally {setIsSubmitting(false);}
   };
 
-  // ── Live Arena ────────────────────────────────────────────────────────────
+  // ── Delete ────────────────────────────────────────────────────────────────
+  // Supabase returns errors instead of throwing them, and a delete blocked by a
+  // security rule returns no error and no rows. Both are checked, and the screen
+  // changes only after the database has.
   const executeDelete = async () => {
     if (!deleteTarget) return;
     const target = deleteTarget;
@@ -854,24 +1090,29 @@ export const GradingPortal: React.FC<{
     try {
       const supabase = getSupabaseClient((await getToken({template:'supabase'}))||'');
       if (target.type === 'student') {
-        if (selectedStudent?.id===target.id) setSelectedStudent(null);
+        const g = await supabase.from('student_grades').delete().eq('user_id',target.id);
+        if (g.error) throw g.error;
+        setAllGrades(prev=>prev.filter(x=>x.user_id!==target.id));
+        setStudentHistory(prev=>prev.filter(x=>x.user_id!==target.id));
+        const p = await supabase.from('profiles').delete().eq('id',target.id).select('id');
+        if (p.error || !p.data?.length) throw p.error || new Error('Nothing was deleted');
+        setSelectedStudent((cur:any)=>cur?.id===target.id?null:cur);
         setStudents(prev=>prev.filter(s=>s.id!==target.id));
-        setAllGrades(prev=>prev.filter(g=>g.user_id!==target.id));
-        await supabase.from('student_grades').delete().eq('user_id',target.id);
-        await supabase.from('profiles').delete().eq('id',target.id);
         showToast(`${target.name} permanently removed.`,'success');
-      } else if (target.type === 'record') {
+      } else {
+        const {data,error} = await supabase.from('student_grades').delete().eq('id',target.id).select('id');
+        if (error || !data?.length) throw error || new Error('Nothing was deleted');
+        if (editingRecordId === target.id) cancelEdit();
         setAllGrades(prev=>prev.filter(g=>g.id!==target.id));
         setStudentHistory(prev=>prev.filter(g=>g.id!==target.id));
-        await supabase.from('student_grades').delete().eq('id',target.id);
         showToast('Record deleted.','success');
       }
-    } catch {showToast('Failed to delete.','error');}
+    } catch (err) {console.error('delete error:', err); showToast('Failed to delete.','error');}
   };
   const existingRecord = studentHistory.find(h=>h.assessment_name===assessmentName);
   const hasBeenGraded  = !!existingRecord;
-  let existingIsNA = false, existingEmailed = true;
-  try { const _p = JSON.parse(existingRecord?.score||'{}')||{}; existingIsNA = !!_p.notApplicable; existingEmailed = _p.emailed !== false; } catch {}
+  let existingIsNA = false, existingEmailed = true, existingEdited = false;
+  try { const _p = JSON.parse(existingRecord?.score||'{}')||{}; existingIsNA = !!_p.notApplicable; existingEmailed = _p.emailed !== false; existingEdited = existingEmailed && !!_p.editedSinceEmail; } catch {}
   // When a graded test is selected and we're not editing it, show it locked (read-only).
   const gradedLocked = hasBeenGraded && !editingRecordId;
   let lockedData: any = null;
@@ -879,9 +1120,12 @@ export const GradingPortal: React.FC<{
   const lockedPer = lockedData ? Number(lockedData.maxPoints)/5 : 0;
   const hasAnyScore    = isAbsent||notApplicable||scoreListening||scoreGrammar||scoreReading||scoreWriting||scoreSpeaking;
 
-  const _dk = (draftVersion>=0 && selectedStudent && !hasBeenGraded) ? makeDraftKey(selectedStudent.id, assessmentName) : null;
+  keepRef.current = keepUnsavedMarks;
+  const nothingTypedYet = scoreFields.every(f => f.value === '');
+
+  const _dk = (draftVersion>=0 && selectedStudent && historyReady && !hasBeenGraded) ? makeDraftKey(selectedStudent.id, assessmentName) : null;
   let draftData: any = null;
-  if (_dk) { try { const r=localStorage.getItem(_dk); if (r) { const parsed=JSON.parse(r); if (draftHasContent(parsed)) draftData=parsed; } } catch {} }
+  if (_dk) { const d = readDraft(_dk); if (hasDraft(d)) draftData = d; }
 
   const PORTAL_CSS = `
     .gp-root { font-family: 'Inter', system-ui, sans-serif; }
@@ -934,7 +1178,7 @@ export const GradingPortal: React.FC<{
         const dEarned  = pr ? dPol!.earned : calculateTotals().earnedWeight;
         const dSkill   = (k:string, formVal:any) => pr ? (prs[k]||0) : (formVal||0);
         const dFeedback= pr ? (pr.feedback||'') : feedback;
-        const dInsights= pr ? insights : projectedInsights;
+        const dInsights= pr ? computeInsights(upToTest(studentHistory, pr.assessment_name)) : projectedInsights;
         const dIsFinal = dAssessment === 'Final Test';
         // Build the preview from the SAME template the send path uses, so preview == sent.
         const dScores = { listening:Number(dSkill('listening',scoreListening))||0, grammar:Number(dSkill('grammar',scoreGrammar))||0, reading:Number(dSkill('reading',scoreReading))||0, writing:Number(dSkill('writing',scoreWriting))||0, speaking:Number(dSkill('speaking',scoreSpeaking))||0 , ...(pr ? splitOf(prs) : gvSplit()) };
@@ -951,36 +1195,50 @@ export const GradingPortal: React.FC<{
       <div style={{padding:'24px 28px',borderBottom:'1px solid #E2E8F0',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
         <div>
           <h3 style={{margin:'0 0 4px',fontSize:'1.3rem',color:'#0F172A',fontWeight:'700'}}>Email Preview</h3>
-          <p style={{margin:0,fontSize:'0.85rem',color:'#64748B'}}>Sending to: {selectedStudent.email}</p>
+          <p style={{margin:0,fontSize:'0.85rem',color:'#64748B'}}>{pr && prs.emailed!==false ? 'Sending again to' : 'Sending to'}: {selectedStudent.email}</p>
         </div>
         <button onClick={()=>{setShowEmailPreview(false);setPendingSendRecord(null);}} style={{background:'#F1F5F9',border:'none',width:'36px',height:'36px',borderRadius:'50%',cursor:'pointer',fontSize:'1.1rem',color:'#64748B'}}>✕</button>
       </div>
       {/* The email is a full HTML document. In its own frame the portal's fonts
-          and styles cannot reach it, so this shows what the student will see. */}
-      <iframe title="Email preview" srcDoc={previewHtml} style={{flexGrow:1,width:'100%',height:'62vh',border:'none',display:'block',background:'#fff'}} />
+          and styles cannot reach it, so this shows what the student will see.
+          The sandbox stops any script inside the email from running here. */}
+      <iframe title="Email preview" sandbox="" srcDoc={previewHtml} style={{flexGrow:1,width:'100%',height:'62vh',border:'none',display:'block',background:'#fff'}} />
       <div style={{padding:'20px 28px',borderTop:'1px solid #E2E8F0',display:'flex',gap:'12px',justifyContent:'flex-end'}}>
         <button onClick={()=>{setShowEmailPreview(false);setPendingSendRecord(null);}} style={{padding:'12px 24px',background:'#F1F5F9',color:'#475569',border:'none',borderRadius:'12px',fontWeight:'600',cursor:'pointer'}}>Cancel</button>
         <button onClick={()=>{const _p=pr;setShowEmailPreview(false);setPendingSendRecord(null);_p?handleSendRecord(_p):submitGrade();}} disabled={isSubmitting} style={{padding:'12px 24px',background:'#10B981',color:'#fff',border:'none',borderRadius:'12px',fontWeight:'600',cursor:'pointer',boxShadow:'0 4px 12px rgba(16,185,129,0.2)'}}>
           {isSubmitting?'Sending...':'✓ Confirm & Send'}
         </button>
+        {!pr && (
+          <button onClick={()=>{setShowEmailPreview(false);submitGrade(true);}} disabled={isSubmitting} style={{padding:'12px 24px',background:'#4F46E5',color:'#fff',border:'none',borderRadius:'12px',fontWeight:'600',cursor:'pointer'}}>Send & next student</button>
+        )}
       </div>
     </div>
   </div>
         );
       })()}
+      {leaveAction && (
+        <div style={{position:'fixed',top:0,left:0,right:0,bottom:0,background:'rgba(15,23,42,0.4)',backdropFilter:'blur(4px)',zIndex:9999,display:'flex',alignItems:'center',justifyContent:'center'}}>
+          <div role="dialog" aria-modal="true" style={{background:'#fff',borderRadius:'24px',padding:'32px',width:'90%',maxWidth:'400px',boxShadow:'0 20px 40px rgba(0,0,0,0.1)',textAlign:'center'}}>
+            <h3 style={{margin:'0 0 12px',color:'#0F172A',fontSize:'1.4rem'}}>Leave without saving?</h3>
+            <p style={{color:'#64748B',margin:'0 0 24px',lineHeight:'1.5'}}>You changed {selectedStudent?.full_name}'s {assessmentName} record and have not saved it.</p>
+            <div style={{display:'flex',gap:'12px'}}>
+              <button onClick={()=>setLeaveAction(null)} style={{flex:1,padding:'12px',background:'#4F46E5',color:'#fff',borderRadius:'12px',fontWeight:'600',border:'none',cursor:'pointer'}}>Keep editing</button>
+              <button onClick={()=>{const go=leaveAction;setLeaveAction(null);go();}} style={{flex:1,padding:'12px',background:'#F1F5F9',color:'#475569',borderRadius:'12px',fontWeight:'600',border:'none',cursor:'pointer'}}>Discard changes</button>
+            </div>
+          </div>
+        </div>
+      )}
       {deleteTarget && (
         <div style={{position:'fixed',top:0,left:0,right:0,bottom:0,background:'rgba(15,23,42,0.4)',backdropFilter:'blur(4px)',zIndex:9999,display:'flex',alignItems:'center',justifyContent:'center',animation:'fadeIn 0.2s ease-out'}}>
           <div style={{background:'#fff',borderRadius:'24px',padding:'32px',width:'90%',maxWidth:'400px',boxShadow:'0 20px 40px rgba(0,0,0,0.1)',textAlign:'center'}}>
             <div style={{width:'64px',height:'64px',background:'#FEF2F2',color:'#EF4444',borderRadius:'50%',display:'flex',alignItems:'center',justifyContent:'center',margin:'0 auto 20px'}}><IconTrash/></div>
             <h3 style={{margin:'0 0 12px',color:'#0F172A',fontSize:'1.4rem'}}>
-              {deleteTarget.type==='thread'?'Delete Conversation?':deleteTarget.type==='student'?'Remove Student?':deleteTarget.type==='record'?'Delete Grade Record?':'Delete Message?'}
+              {deleteTarget.type==='student'?'Remove Student?':'Delete Grade Record?'}
             </h3>
             <p style={{color:'#64748B',margin:'0 0 24px',lineHeight:'1.5'}}>
               {deleteTarget.type==='student'
                 ?`This will permanently remove ${deleteTarget.name} and all their grade records. This cannot be undone.`
-                :deleteTarget.type==='record'
-                ?'This will permanently delete this grade record. This cannot be undone.'
-                :'This action cannot be undone.'}
+                :'This will permanently delete this grade record. This cannot be undone.'}
             </p>
             <div style={{display:'flex',gap:'12px'}}>
               <button onClick={()=>setDeleteTarget(null)} style={{flex:1,padding:'12px',background:'#F1F5F9',color:'#475569',borderRadius:'12px',fontWeight:'600',border:'none',cursor:'pointer'}}>Cancel</button>
@@ -1013,6 +1271,12 @@ export const GradingPortal: React.FC<{
                 <select value={termLabel} onChange={e=>setTermLabel(e.target.value)} title="Term — shows this term's records only" style={{width:'100%',padding:'9px 12px',border:'1.5px solid #DDE2EE',outline:'none',fontSize:'0.85rem',color:'#1B1F3B',background:'#fff',marginBottom:'8px'}}>
                   {TERM_OPTIONS.map(t=><option key={t} value={t}>{t}</option>)}
                 </select>
+                {termLabel!==currentTerm() && (
+                  <div style={{fontSize:'0.76rem',lineHeight:1.45,color:'#8A5A12',background:'#FDF6E7',borderRadius:'10px',padding:'8px 11px',marginBottom:'8px'}}>
+                    It is now {currentTerm()}. Grades you save go to {termLabel}.{' '}
+                    <button onClick={()=>setTermLabel(currentTerm())} style={{background:'transparent',border:'none',padding:0,color:'#4F46E5',fontSize:'0.76rem',fontWeight:500,cursor:'pointer',textDecoration:'underline'}}>Switch</button>
+                  </div>
+                )}
 
                 <div style={{display:'flex',gap:'8px',marginBottom:'8px'}}>
                   <select value={gradingFilterLevel} onChange={e=>setGradingFilterLevel(e.target.value)} style={{flex:1,minWidth:0,padding:'9px 10px',border:'1.5px solid #DDE2EE',outline:'none',fontSize:'0.82rem',color:'#1B1F3B',background:'#fff'}}>
@@ -1032,33 +1296,33 @@ export const GradingPortal: React.FC<{
                   : <div style={{display:'flex',flexDirection:'column',gap:'2px',maxHeight:'52vh',overflowY:'auto',margin:'0 -6px',padding:'0 6px'}}>
                       {gradingFilteredStudents.map(student=>{
                         const studentGrades = allGrades.filter(g=>g.user_id===student.id);
-                        const cnt = studentGrades.length;
+                        const isDone = doneIds.has(student.id);
                         const gradedNames = new Set(studentGrades.map(g=>g.assessment_name));
                         const isSel = selectedStudent?.id===student.id;
                         const draftedAssessments = (draftVersion >= 0 ? ['First Test','Midterm','Third Test','Final Test'] : []).filter(a=>{
                           if (gradedNames.has(a)) return false;
-                          const raw = localStorage.getItem(makeDraftKey(student.id,a));
-                          if (!raw) return false;
-                          try { return draftHasContent(JSON.parse(raw)); } catch { return false; }
+                          return hasDraft(readDraft(makeDraftKey(student.id,a)));
                         });
                         const hasDraftBadge = draftedAssessments.length > 0;
                         const isArchivedRow = gradingRosterMode==='archived';
                         return (
-                          <div key={student.id} className={`gp-row${isSel?' on':''}`} onClick={isArchivedRow?undefined:()=>setSelectedStudent(student)}>
-                            <span className="gp-pip" style={{background: cnt>0 ? '#0E9F6E' : hasDraftBadge ? '#B7791F' : '#E4E7F2'}}/>
+                          <div key={student.id} className={`gp-row${isSel?' on':''}`} onClick={isArchivedRow?undefined:()=>selectStudent(student)}>
+                            <span className="gp-pip" style={{background: isDone ? '#0E9F6E' : draftedAssessments.includes(assessmentName) ? '#B7791F' : '#E4E7F2'}}/>
                             <div style={{flexGrow:1,minWidth:0}}>
                               <div style={{fontWeight:500,fontSize:'0.9rem',color:isSel?'#4F46E5':'#1B1F3B',lineHeight:1.3,overflowWrap:'anywhere'}}>{student.full_name}</div>
                               <div style={{fontSize:'0.73rem',color:'#6C7391',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>
                                 {[student.course_level,student.class_time].filter(Boolean).join(' \u00B7 ')||'\u2014'}
-                                {hasDraftBadge && <span onClick={isArchivedRow?undefined:e=>{e.stopPropagation();setSelectedStudent(student);setAssessmentName(draftedAssessments[0]);}} style={{color:'#B7791F',cursor:'pointer'}}> \u00B7 draft</span>}
+                                {mailState[student.id] && <span style={{color:'#B7791F'}}> {'\u00B7'} {mailState[student.id]==='unsent'?'not emailed':'edited, not resent'}</span>}
+                                {hasDraftBadge && <span onClick={isArchivedRow?undefined:e=>{e.stopPropagation();selectStudent(student, draftedAssessments[0]);}} style={{color:'#B7791F',cursor:'pointer'}}> {'\u00B7'} draft</span>}
                               </div>
                             </div>
                             <div style={{display:'flex',alignItems:'center',gap:'2px',flexShrink:0,marginTop:'2px'}}>
                               {isArchivedRow
                                 ? <button onClick={e=>{e.stopPropagation();handleRestoreStudent(student.id,student.full_name);}} title="Restore student" style={{width:'26px',height:'26px',display:'flex',alignItems:'center',justifyContent:'center',background:'transparent',border:'none',color:'#4F46E5',cursor:'pointer',padding:0}}>&#8630;</button>
-                                : <button onClick={e=>{e.stopPropagation();handleArchiveStudent(student.id,student.full_name);}} title="Archive student" style={{width:'26px',height:'26px',display:'flex',alignItems:'center',justifyContent:'center',background:'transparent',border:'none',color:'#6C7391',cursor:'pointer',padding:0}}><IconArchive/></button>
+                                : <button onClick={e=>{e.stopPropagation();const go=()=>handleArchiveStudent(student.id,student.full_name);student.id===selectedStudent?.id?guardLeave(go):go();}} title="Archive student" style={{width:'26px',height:'26px',display:'flex',alignItems:'center',justifyContent:'center',background:'transparent',border:'none',color:'#6C7391',cursor:'pointer',padding:0}}><IconArchive/></button>
                               }
-                              <button onClick={e=>{e.stopPropagation();setDeleteTarget({type:'student',id:student.id,name:student.full_name});}} title="Remove student" style={{width:'26px',height:'26px',display:'flex',alignItems:'center',justifyContent:'center',background:'transparent',border:'none',color:'#E02424',cursor:'pointer',padding:0}}><IconTrash/></button>
+                              {/* Active students are removed from their Edit panel, not from here. */}
+                              {isArchivedRow && <button onClick={e=>{e.stopPropagation();setDeleteTarget({type:'student',id:student.id,name:student.full_name});}} title="Remove student" style={{width:'26px',height:'26px',display:'flex',alignItems:'center',justifyContent:'center',background:'transparent',border:'none',color:'#E02424',cursor:'pointer',padding:0}}><IconTrash/></button>}
                             </div>
                           </div>
                         );
@@ -1066,9 +1330,11 @@ export const GradingPortal: React.FC<{
                     </div>
                 }
 
-                <div style={{display:'flex',gap:'14px',fontSize:'0.75rem',color:'#5A6180',marginTop:'12px',paddingTop:'12px',borderTop:'1px solid #DDE2EE'}}>
-                  <span><span className="gp-pip" style={{background:'#0E9F6E',display:'inline-block',marginRight:'5px'}}/>{gradingFilteredStudents.filter(s=>allGrades.some(g=>g.user_id===s.id)).length} graded</span>
-                  <span><span className="gp-pip" style={{background:'#E4E7F2',display:'inline-block',marginRight:'5px'}}/>{gradingFilteredStudents.filter(s=>!allGrades.some(g=>g.user_id===s.id)).length} to do</span>
+                <div style={{display:'flex',alignItems:'center',gap:'14px',flexWrap:'wrap',fontSize:'0.75rem',color:'#5A6180',marginTop:'12px',paddingTop:'12px',borderTop:'1px solid #DDE2EE'}}>
+                  <span style={{fontWeight:500}}>{assessmentName}</span>
+                  <span><span className="gp-pip" style={{background:'#0E9F6E',display:'inline-block',marginRight:'5px'}}/>{doneCount} graded</span>
+                  <span><span className="gp-pip" style={{background:'#E4E7F2',display:'inline-block',marginRight:'5px'}}/>{gradingFilteredStudents.length-doneCount} to do</span>
+                  {unsentCount>0 && <span style={{color:'#B7791F'}}>{unsentCount} to email</span>}
                 </div>
               </>
             ) : (
@@ -1081,7 +1347,7 @@ export const GradingPortal: React.FC<{
                     <div style={{flex:1,minWidth:0}}><label style={{display:'block',fontSize:'0.8rem',fontWeight:500,marginBottom:'5px',color:'#5A6180'}}>Level</label><select value={manualLevel} onChange={e=>setManualLevel(e.target.value)} style={{width:'100%',padding:'10px',border:'1.5px solid #DDE2EE',outline:'none',fontSize:'0.85rem',background:'#fff'}}>{['Level 1','Level 2','Level 3','Level 4','Level 5','Level 6','Level 7','Level 8','Business English'].map(l=><option key={l}>{l}</option>)}</select></div>
                     <div style={{flex:1,minWidth:0}}><label style={{display:'block',fontSize:'0.8rem',fontWeight:500,marginBottom:'5px',color:'#5A6180'}}>Class time</label><select value={manualTime} onChange={e=>setManualTime(e.target.value)} style={{width:'100%',padding:'10px',border:'1.5px solid #DDE2EE',outline:'none',fontSize:'0.85rem',background:'#fff'}}>{['Morning Class','Evening Class','Weekend Class'].map(t=><option key={t}>{t}</option>)}</select></div>
                   </div>
-                  <button onClick={handleAddStudentToRoster} style={{background:'#4F46E5',color:'#fff',padding:'12px',border:'none',fontWeight:500,cursor:'pointer',marginTop:'4px'}}>Add student</button>
+                  <button onClick={handleAddStudentToRoster} disabled={isAddingStudent} style={{background:'#4F46E5',color:'#fff',padding:'12px',border:'none',fontWeight:500,cursor:'pointer',marginTop:'4px'}}>{isAddingStudent?'Adding…':'Add student'}</button>
                 </div>
               </div>
             )}
@@ -1089,16 +1355,21 @@ export const GradingPortal: React.FC<{
           )}
 
           {/* ═══ The work ═══ */}
-          <div style={{minWidth:0,display:'flex',flexDirection:'column',gap:'14px'}}>
+          <div style={{minWidth:0,display:'flex',flexDirection:'column',gap:'14px'}}
+            onKeyDown={e=>{ // Ctrl+Enter (Cmd+Enter on a Mac): save and open the next student
+              if (e.key!=='Enter' || !(e.ctrlKey||e.metaKey) || !selectedStudent || editingRecordId || hasBeenGraded) return;
+              e.preventDefault();
+              notApplicable ? recordNotApplicable(true) : saveGradeOnly(true);
+            }}>
             {selectedStudent ? (
               <>
                 <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
                   {focused && <>
-                    <span style={{fontSize:'0.75rem',color:'#6C7391',marginRight:'2px'}}>{gradingIdx+1} / {gradingFilteredStudents.length}</span>
+                    <span style={{fontSize:'0.75rem',color:'#6C7391',marginRight:'2px'}}>{gradingIdx>=0?gradingIdx+1:'–'} / {gradingFilteredStudents.length}</span>
                     <button onClick={goPrevStudent} disabled={gradingIdx<=0} style={{width:'32px',height:'32px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#5A6180',cursor:gradingIdx<=0?'not-allowed':'pointer',opacity:gradingIdx<=0?0.4:1}}>&#8249;</button>
-                    <button onClick={goNextStudent} disabled={gradingIdx>=gradingFilteredStudents.length-1} style={{width:'32px',height:'32px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#5A6180',cursor:'pointer',opacity:gradingIdx>=gradingFilteredStudents.length-1?0.4:1}}>&#8250;</button>
+                    <button onClick={goNextStudent} disabled={gradingIdx<0||gradingIdx>=gradingFilteredStudents.length-1} style={{width:'32px',height:'32px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#5A6180',cursor:'pointer',opacity:(gradingIdx<0||gradingIdx>=gradingFilteredStudents.length-1)?0.4:1}}>&#8250;</button>
                   </>}
-                  <button onClick={()=>setShowProgressReport(true)} style={{background:'#fff',color:'#4F46E5',border:'1.5px solid #DDE2EE',fontSize:'0.82rem',fontWeight:500,padding:'8px 14px',cursor:'pointer'}}>Progress report</button>
+                  <button onClick={()=>{if(!historyReady){showToast(historyFailed?"This student's records did not load.":'Records are still loading. Try again in a moment.','error');return;}setShowProgressReport(true);}} style={{background:'#fff',color:'#4F46E5',border:'1.5px solid #DDE2EE',fontSize:'0.82rem',fontWeight:500,padding:'8px 14px',cursor:'pointer'}}>Progress report</button>
                   <button onClick={()=>setFocusMode(!focused)} style={{background:focused?'#4F46E5':'#fff',color:focused?'#fff':'#4F46E5',border:'1px solid '+(focused?'#4F46E5':'#E4E7F2'),fontSize:'0.82rem',fontWeight:500,padding:'8px 14px',cursor:'pointer'}}>{focused?'Exit focus':'Focus'}</button>
                 </div>
 
@@ -1107,14 +1378,14 @@ export const GradingPortal: React.FC<{
                   <div style={{padding:'20px 24px',borderBottom:'1px solid #DDE2EE',display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'14px',flexWrap:'wrap'}}>
                     <div style={{minWidth:0}}>
                       <h3 style={{margin:0,fontSize:'1.5rem',color:'#1B1F3B',lineHeight:1.2}}>{selectedStudent.full_name}</h3>
-                      <div style={{fontSize:'0.85rem',color:'#6C7391',marginTop:'2px'}}>{selectedStudent.email||'No email on file'}{selectedStudent.course_level?` \u00B7 ${selectedStudent.course_level}`:''}</div>
+                      <div style={{fontSize:'0.85rem',color:'#6C7391',marginTop:'2px'}}>{selectedStudent.email||'No email on file'}{selectedStudent.course_level?` \u00B7 ${selectedStudent.course_level}`:''}{` \u00B7 ${termLabel}`}</div>
                     </div>
                     <div style={{display:'flex',alignItems:'center',gap:'8px',flexShrink:0}}>
-                      <span style={{fontSize:'0.72rem',fontWeight:500,padding:'4px 11px',borderRadius:'999px',background:hasBeenGraded?(existingEmailed?'#E6F7F0':'#FDF6E7'):'#EEF0F8',color:hasBeenGraded?(existingEmailed?'#0E9F6E':'#B7791F'):'#5A6180'}}>
-                        {hasBeenGraded?(existingIsNA?'Not applicable':existingEmailed?'Sent':'Saved, not sent'):draftData?'Draft saved':'Not started'}
+                      <span style={{fontSize:'0.72rem',fontWeight:500,padding:'4px 11px',borderRadius:'999px',background:hasBeenGraded?(existingEmailed&&!existingEdited?'#E6F7F0':'#FDF6E7'):'#EEF0F8',color:hasBeenGraded?(existingEmailed&&!existingEdited?'#0E9F6E':'#B7791F'):'#5A6180'}}>
+                        {!historyReady?(historyFailed?'Not loaded':'Loading…'):hasBeenGraded?(existingIsNA?'Not applicable':existingEdited?'Edited, not resent':existingEmailed?'Sent':'Saved, not sent'):draftData?'Draft saved':'Not started'}
                       </span>
                       <button onClick={handleOpenProfileEditor} title="Edit profile" style={{background:'#fff',border:'1.5px solid #DDE2EE',padding:'6px 12px',color:'#5A6180',cursor:'pointer',fontSize:'0.8rem'}}>Edit</button>
-                      <button onClick={()=>setSelectedStudent(null)} title="Close" style={{background:'#EEF0F8',border:'none',width:'30px',height:'30px',borderRadius:'50%',color:'#5A6180',cursor:'pointer'}}>&#10005;</button>
+                      <button onClick={()=>selectStudent(null)} title="Close" style={{background:'#EEF0F8',border:'none',width:'30px',height:'30px',borderRadius:'50%',color:'#5A6180',cursor:'pointer'}}>&#10005;</button>
                     </div>
                   </div>
 
@@ -1131,13 +1402,20 @@ export const GradingPortal: React.FC<{
                           <button onClick={()=>setIsEditingProfile(false)} style={{flex:1,padding:'10px',background:'#fff',border:'1.5px solid #DDE2EE',color:'#5A6180',fontWeight:500,cursor:'pointer'}}>Cancel</button>
                           <button onClick={handleSaveProfileUpdate} disabled={isSavingProfile} style={{flex:1,padding:'10px',background:'#4F46E5',border:'none',color:'#fff',fontWeight:500,cursor:'pointer'}}>{isSavingProfile?'Saving…':'Save'}</button>
                         </div>
+                        <button onClick={()=>setDeleteTarget({type:'student',id:selectedStudent.id,name:selectedStudent.full_name})} title="Remove student" style={{alignSelf:'flex-start',display:'inline-flex',alignItems:'center',gap:'6px',background:'transparent',border:'none',color:'#E02424',fontSize:'0.8rem',cursor:'pointer',padding:'4px 0'}}><IconTrash/> Remove this student and all their grades</button>
                       </div>
                     </div>
                   )}
 
-                  <div style={{padding:'22px 24px'}} ref={scoreBoxes}>
+                  <div style={{padding:'22px 24px',display:'flex',flexDirection:'column',gap:'16px'}} ref={scoreBoxes}>
+                    {historyFailed && (
+                      <div style={{background:'#FDECEC',borderRadius:'12px',padding:'14px 18px',display:'flex',justifyContent:'space-between',alignItems:'center',gap:'12px',flexWrap:'wrap',color:'#B42318',fontSize:'0.88rem'}}>
+                        <span>This student's records did not load, so saving is off.</span>
+                        <button onClick={()=>fetchStudentHistory(selectedStudent.id)} style={{background:'#fff',color:'#B42318',border:'1.5px solid #F5C2C2',padding:'8px 14px',fontWeight:500,cursor:'pointer',fontSize:'0.82rem'}}>Try again</button>
+                      </div>
+                    )}
                     {draftData && !hasBeenGraded && (
-                      <div style={{background:'#FDF6E7',border:'2px solid #F0C060',borderRadius:'12px',padding:'16px 18px',display:'flex',justifyContent:'space-between',alignItems:'center',gap:'12px',flexWrap:'wrap',marginBottom:'18px'}}>
+                      <div style={{background:'#FDF6E7',border:'2px solid #F0C060',borderRadius:'12px',padding:'16px 18px',display:'flex',justifyContent:'space-between',alignItems:'center',gap:'12px',flexWrap:'wrap'}}>
                         <div>
                           <div style={{color:'#8A5A12',fontWeight:600,fontSize:'0.95rem'}}>You have saved scores for this test</div>
                           {draftData.savedAt && <div style={{color:'#B7791F',fontSize:'0.75rem',marginTop:'2px'}}>Saved {new Date(draftData.savedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</div>}
@@ -1163,19 +1441,19 @@ export const GradingPortal: React.FC<{
                                               </div>
                                               )}
                                             </div>
-                                            <select value={assessmentName} onChange={e=>setAssessmentName(e.target.value)} style={{width:'100%',boxSizing:'border-box',padding:'13px 15px',borderRadius:'12px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#1B1F3B',fontSize:'1rem',fontWeight:600,outline:'none',cursor:'pointer',boxShadow:'0 1px 2px rgba(16,24,40,0.12)'}}>
+                                            <select value={assessmentName} onChange={e=>setAssessmentName(e.target.value)} disabled={!!editingRecordId} title={editingRecordId?'Save or cancel your changes before moving to another test':undefined} style={{width:'100%',boxSizing:'border-box',padding:'13px 15px',borderRadius:'12px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#1B1F3B',fontSize:'1rem',fontWeight:600,outline:'none',cursor:'pointer',boxShadow:'0 1px 2px rgba(16,24,40,0.12)'}}>
                                               <option>First Test</option><option>Midterm</option><option>Third Test</option><option>Final Test</option>
                                             </select>
                                           </div>
                                           <div style={{flex:1}}>
                                             <label style={{display:'block',fontSize:'0.85rem',fontWeight:'500',color:'#5A6180',marginBottom:'8px'}}>Weight</label>
                                             {/* Fixed by the school's policy for this test and term — not editable. */}
-                                            <div title={formative?'Formative assessment — marked for feedback, no weight in the term grade':`Counts for ${assessmentWeight}% of the term grade`} style={{width:'100%',boxSizing:'border-box',padding:'13px 15px',borderRadius:'12px',background:'#EEF0F8',color:'#5A6180',fontSize:'1rem',fontWeight:'600',whiteSpace:'nowrap'}}>{formative?'Formative':`${assessmentWeight}%`}</div>
+                                            <div title={formative?'Formative assessment — marked for feedback, no weight in the term grade':`Counts for ${assessmentWeight}% of the term grade`} style={{width:'100%',boxSizing:'border-box',padding:'13px 15px',borderRadius:'12px',border:'1.5px solid transparent',background:'#EEF0F8',color:'#5A6180',fontSize:'1rem',fontWeight:'600',whiteSpace:'nowrap'}}>{formative?'Formative':`${assessmentWeight}%`}</div>
                                           </div>
                                           <div style={{flex:1}}>
                                             <label style={{display:'block',fontSize:'0.85rem',fontWeight:'500',color:'#5A6180',marginBottom:'8px'}}>Max points</label>
                                             {gradedLocked ? (
-                                              <div style={{width:'100%',boxSizing:'border-box',padding:'13px 15px',borderRadius:'12px',background:'#EEF0F8',color:'#5A6180',fontSize:'1rem',fontWeight:'600'}}>{lockedData?.maxPoints} pts</div>
+                                              <div style={{width:'100%',boxSizing:'border-box',padding:'13px 15px',borderRadius:'12px',border:'1.5px solid transparent',background:'#EEF0F8',color:'#5A6180',fontSize:'1rem',fontWeight:'600'}}>{lockedData?.maxPoints} pts</div>
                                             ) : (
                                             <select value={maxPoints} onChange={e=>setMaxPoints(e.target.value)} style={{width:'100%',boxSizing:'border-box',padding:'13px 15px',borderRadius:'12px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#1B1F3B',fontSize:'1rem',fontWeight:600,outline:'none',cursor:'pointer',boxShadow:'0 1px 2px rgba(16,24,40,0.12)'}}>
                                               <option value="50">50 pts</option><option value="100">100 pts</option>
@@ -1218,14 +1496,18 @@ export const GradingPortal: React.FC<{
                                         <div style={{background:'#fff',border:'1.5px solid #DDE2EE',borderRadius:'16px',padding:'22px',opacity:(isAbsent||notApplicable)?0.5:1,pointerEvents:(isAbsent||notApplicable)?'none':'auto'}}>
                                           <div style={{fontSize:'0.9rem',fontWeight:600,marginBottom:'16px',paddingBottom:'12px',borderBottom:'2px solid #DDE2EE'}}>Raw score breakdown <span style={{color:'#6C7391',fontWeight:400}}>&mdash; each skill out of {Number(maxPoints)/5}{legacyGV===null?`; grammar and vocabulary ${Number(maxPoints)/10} each`:''}</span></div>
                                           <div style={{display:'grid',gridTemplateColumns:`repeat(${legacyGV===null?6:5}, 1fr)`,gap:'10px'}}>
-                                            {(legacyGV===null
-                                              ? [['Listening',scoreListening,setScoreListening,Number(maxPoints)/5],['Grammar',scoreGram,setScoreGram,Number(maxPoints)/10],['Vocabulary',scoreVocab,setScoreVocab,Number(maxPoints)/10],['Reading',scoreReading,setScoreReading,Number(maxPoints)/5],['Writing',scoreWriting,setScoreWriting,Number(maxPoints)/5]]
-                                              : [['Listening',scoreListening,setScoreListening,Number(maxPoints)/5],['Grammar & Vocab',legacyGV,(v:string)=>setLegacyGV(v),Number(maxPoints)/5],['Reading',scoreReading,setScoreReading,Number(maxPoints)/5],['Writing',scoreWriting,setScoreWriting,Number(maxPoints)/5]]
-                                            ).map(([lbl,val,setter,out]:any)=>(
-                                              <div key={lbl}><label style={{display:'block',fontSize:'0.85rem',fontWeight:600,color:'#1B1F3B',textAlign:'center',marginBottom:'6px'}}>{lbl} <span style={{color:'#6C7391',fontWeight:400}}>/{out}</span></label><input data-score-box onKeyDown={scoreKeyDown} type="number" min="0" max={out} step="0.25" inputMode="decimal" value={(isAbsent||notApplicable)?0:val} onChange={e=>clampScore(e.target.value, setter, out)} placeholder="" style={{width:'100%',boxSizing:'border-box',padding:'12px 10px',borderRadius:'12px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#1B1F3B',fontSize:'1.05rem',fontWeight:600,textAlign:'center',outline:'none'}}/></div>
-                                            ))}
-                                            <div><label style={{display:'block',fontSize:'0.85rem',fontWeight:600,color:'#1B1F3B',textAlign:'center',marginBottom:'6px'}}>Speaking <span style={{color:'#6C7391',fontWeight:400}}>/{Number(maxPoints)/5}</span></label><input data-score-box onKeyDown={scoreKeyDown} type="number" min="0" max={Number(maxPoints)/5} step="0.25" inputMode="decimal" value={(isAbsent||notApplicable)?0:scoreSpeaking} onChange={e=>clampScore(e.target.value, setScoreSpeaking)} placeholder="" style={{width:'100%',boxSizing:'border-box',padding:'12px 10px',borderRadius:'12px',border:'1.5px solid #DDE2EE',background:'#fff',color:'#1B1F3B',fontSize:'1.05rem',fontWeight:600,textAlign:'center',outline:'none'}}/></div>
+                                            {scoreFields.map(f=>{
+                                              const over = overMax.some(o=>o.label===f.label);
+                                              return (
+                                                <div key={f.label}><label style={{display:'block',fontSize:'0.85rem',fontWeight:600,color:'#1B1F3B',textAlign:'center',marginBottom:'6px'}}>{f.label} <span style={{color:over?'#E02424':'#6C7391',fontWeight:over?600:400}}>/{f.max}</span></label><input data-score-box aria-label={`${f.label}, out of ${f.max}`} aria-invalid={over} onKeyDown={scoreKeyDown} type="text" inputMode="decimal" autoComplete="off" value={(isAbsent||notApplicable)?0:f.value} onChange={e=>typeScore(e.target.value, f.set)} style={{width:'100%',boxSizing:'border-box',padding:'12px 10px',borderRadius:'12px',border:`1.5px solid ${over?'#E02424':'#DDE2EE'}`,background:over?'#FDECEC':'#fff',color:'#1B1F3B',fontSize:'1.05rem',fontWeight:600,textAlign:'center',outline:'none'}}/></div>
+                                              );
+                                            })}
                                           </div>
+                                          {overMax.length>0 && (
+                                            <div role="alert" style={{marginTop:'12px',fontSize:'0.84rem',color:'#B42318'}}>
+                                              {overMax.map(f=>`${f.label} is out of ${f.max}`).join('. ')}. Correct it before saving.
+                                            </div>
+                                          )}
                                           <div style={{marginTop:'18px',background:'#F7F8FD',borderRadius:'13px',padding:'13px 16px',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
                                             <span style={{fontSize:'0.85rem',fontWeight:'500',color:'#5A6180'}}>Total: {calculateTotals().totalPoints} / {maxPoints} pts</span>
                                             <span style={{fontSize:'1rem',fontWeight:'700',color:formative?'#5A6180':'#0E9F6E'}}>{formative?'Formative · no grade weight':`Earns: ${calculateTotals().earnedWeight.toFixed(1)}% / ${assessmentWeight}%`}</span>
@@ -1275,7 +1557,7 @@ export const GradingPortal: React.FC<{
                                           <div style={{display:'flex',gap:'8px'}}>
                                             <button onClick={()=>builderOpen?setBuilderOpen(false):openBuilder()} disabled={hasBeenGraded&&!editingRecordId} style={{display:'flex',alignItems:'center',gap:'6px',background:builderOpen?'#4F46E5':'#EEF2FF',border:'none',color:builderOpen?'#fff':'#4F46E5',padding:'8px 14px',borderRadius:'10px',fontSize:'0.85rem',fontWeight:'600',cursor:(hasBeenGraded&&!editingRecordId)?'not-allowed':'pointer',opacity:(hasBeenGraded&&!editingRecordId)?0.6:1}}>Quick build</button>
                                             <button onClick={handleGenerateFeedback} disabled={isGenerating||(hasBeenGraded&&!editingRecordId)} style={{display:'flex',alignItems:'center',gap:'7px',background:'#4F46E5',border:'none',color:'#fff',padding:'8px 15px',borderRadius:'10px',fontSize:'0.85rem',fontWeight:'600',cursor:(isGenerating||(hasBeenGraded&&!editingRecordId))?'not-allowed':'pointer',opacity:(isGenerating||(hasBeenGraded&&!editingRecordId))?0.6:1,boxShadow:'0 6px 14px -5px rgba(79,70,229,0.5)'}}>
-                                              {isGenerating?'Analyzing...':'Draft with AI'}
+                                              {isGenerating?'Analyzing...':replaceArmed==='ai'?'Replace current text?':'Draft with AI'}
                                             </button>
                                           </div>
                                         </div>
@@ -1327,7 +1609,7 @@ export const GradingPortal: React.FC<{
                                                   <button onClick={()=>{setBuilderTipsSel(new Set());setBuilderEditing(true);}} style={{background:'transparent',border:'none',color:'#4F46E5',fontSize:'0.75rem',fontWeight:'600',cursor:'pointer'}}>Edit phrases</button>
                                                 </div>
                                                 <label style={{display:'flex',alignItems:'center',gap:'8px',fontSize:'0.85rem',color:'#334155',cursor:'pointer',marginBottom:'10px'}}>
-                                                  <input type="checkbox" checked={builderUseOpening} onChange={e=>setBuilderUseOpening(e.target.checked)}/> Open with their score
+                                                  <input type="checkbox" checked={builderUseOpening} onChange={e=>setBuilderUseOpening(e.target.checked)}/> Open with a greeting and the score <span style={{color:'#68738A'}}>(the email already shows both)</span>
                                                 </label>
                                                 <div style={{fontSize:'0.72rem',fontWeight:'600',color:'#64748B',textTransform:'uppercase',letterSpacing:'0.4px',margin:'4px 0 7px'}}>Praise a strength</div>
                                                 <div style={{display:'flex',gap:'7px',flexWrap:'wrap',marginBottom:'12px'}}>
@@ -1359,7 +1641,7 @@ export const GradingPortal: React.FC<{
                                                       </div>
                                                       {expanded && (
                                                         <div style={{paddingBottom:'8px',display:'flex',flexDirection:'column',gap:'6px'}}>
-                                                          {(feedbackTips[sk.key]||[]).map((tip,i)=>{
+                                                          {(feedbackTips[sk.key]||[]).filter(t=>t.trim()).map((tip,i)=>{
                                                             const id=`${sk.key}::${tip}`; const on=builderTipsSel.has(id);
                                                             return <label key={i} style={{display:'flex',alignItems:'flex-start',gap:'8px',fontSize:'0.82rem',color:'#475569',cursor:'pointer',lineHeight:'1.4'}}><input type="checkbox" checked={on} onChange={()=>toggleSet(setBuilderTipsSel,id)} style={{marginTop:'3px'}}/> {tip}</label>;
                                                           })}
@@ -1387,8 +1669,8 @@ export const GradingPortal: React.FC<{
                                           <div style={{border:'1.5px solid #DDE2EE',borderRadius:'14px',padding:'16px',marginBottom:'14px',background:'#fff'}}>
                                             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',flexWrap:'wrap',marginBottom:'10px'}}>
                                               <span style={{fontSize:'0.86rem',fontWeight:600,color:'#1B1F3B'}}>
-                                                {feedbackPlan.weakest ? 'Needs review' : 'Nothing below the review line'}
-                                                <span style={{fontWeight:400,color:'#6C7391'}}> — choose what the feedback names</span>
+                                                {nothingTypedYet ? 'Lesson feedback' : feedbackPlan.weakest ? 'Needs review' : 'Nothing below the review line'}
+                                                <span style={{fontWeight:400,color:'#6C7391'}}>{nothingTypedYet?' — enter the marks to see what needs review':' — choose what the feedback names'}</span>
                                               </span>
                                               <button onClick={()=>setShowLessons(true)} disabled={!currentLevel}
                                                 title={currentLevel?`Edit the lessons for the ${assessmentName}`:'Select a student first'}
@@ -1399,7 +1681,7 @@ export const GradingPortal: React.FC<{
 
                                             {/* One chip per area. Filled = named in the feedback. An amber
                                                 outline marks an area below 70% that is not yet named. */}
-                                            <div style={{display:'flex',flexWrap:'wrap',gap:'6px',marginBottom:'12px',alignItems:'center'}}>
+                                            <div style={{display:nothingTypedYet?'none':'flex',flexWrap:'wrap',gap:'6px',marginBottom:'12px',alignItems:'center'}}>
                                               {feedbackPlan.areas.map((a:any)=>(
                                                 <button key={a.id} type="button" aria-pressed={a.selected}
                                                   title={a.selected?`Stop naming ${a.label.toLowerCase()}`:`Also name ${a.label.toLowerCase()}`}
@@ -1424,7 +1706,7 @@ export const GradingPortal: React.FC<{
                                               )}
                                             </div>
 
-                                            {feedbackPlan.weakest ? (
+                                            {nothingTypedYet ? null : feedbackPlan.weakest ? (
                                               <div style={{display:'flex',flexDirection:'column',gap:'10px',marginBottom:'12px'}}>
                                                 {feedbackPlan.areas.filter((a:any)=>a.selected).map((a:any, _i:number, sel:any[])=>(
                                                   <div key={a.id} style={{display:'flex',flexDirection:'column',gap:'6px'}}>
@@ -1449,6 +1731,7 @@ export const GradingPortal: React.FC<{
                                                     )}
                                                   </div>
                                                 ))}
+                                                {feedbackPlan.lessonPool.length>3 && <div style={{fontSize:'0.76rem',color:'#6C7391'}}>The feedback lists at most 3 lessons per area.</div>}
                                               </div>
                                             ) : (
                                               <div style={{fontSize:'0.82rem',color:'#6C7391',marginBottom:'12px'}}>
@@ -1456,9 +1739,14 @@ export const GradingPortal: React.FC<{
                                               </div>
                                             )}
 
-                                            <button onClick={()=>{ setFeedback(feedbackPlan.text); showToast('Feedback written','success'); }}
+                                            <button onClick={()=>{
+                                                const why = marksProblem();
+                                                if (why) { showToast(why,'error'); return; }
+                                                if (!mayReplaceFeedback('plan')) return;
+                                                setAutoFeedback(feedbackPlan.text); showToast('Feedback written','success');
+                                              }}
                                               style={{width:'100%',background:'#4F46E5',border:'none',color:'#fff',padding:'11px',fontWeight:600,fontSize:'0.9rem',cursor:'pointer'}}>
-                                              Write the feedback
+                                              {replaceArmed==='plan'?'Replace the current feedback?':'Write the feedback'}
                                             </button>
                                           </div>
                                         )}
@@ -1466,7 +1754,7 @@ export const GradingPortal: React.FC<{
                                         {gradedLocked ? (
                                           <div style={{width:'100%',boxSizing:'border-box',padding:'13px 15px',borderRadius:'13px',border:'1.5px solid #DDE2EE',background:'#F8FAFC',color:'#334155',fontSize:'0.98rem',lineHeight:'1.6',whiteSpace:'pre-wrap',minHeight:'80px'}}>{existingRecord?.feedback || <span style={{color:'#68738A'}}>No written feedback was saved for this test.</span>}</div>
                                         ) : (
-                                        <textarea data-feedback-box value={feedback} onChange={e=>setFeedback(e.target.value)} placeholder="Generate a draft with AI, then edit — or write your own..." rows={4} style={{width:'100%',boxSizing:'border-box',padding:'13px 14px',borderRadius:'13px',border:'1.5px solid #DDE2EE',background:'#FAFBFD',color:'#334155',fontSize:'0.98rem',outline:'none',resize:'vertical',lineHeight:'1.6'}}/>
+                                        <textarea data-feedback-box value={feedback} onChange={e=>{setFeedback(e.target.value);setReplaceArmed('');setBuilderConfirmReplace(false);}} placeholder="Generate a draft with AI, then edit — or write your own..." rows={4} style={{width:'100%',boxSizing:'border-box',padding:'13px 14px',borderRadius:'13px',border:'1.5px solid #DDE2EE',background:'#FAFBFD',color:'#334155',fontSize:'0.98rem',outline:'none',resize:'vertical',lineHeight:'1.6'}}/>
                                         )}
                                         {insights && <div style={{display:'inline-flex',alignItems:'center',gap:'6px',marginTop:'10px',background:'#F5F5FF',border:'1px solid #E5E4FB',color:'#4F46E5',fontSize:'0.75rem',fontWeight:'600',padding:'5px 11px',borderRadius:'999px'}}>AI uses this student's performance insights</div>}
                                         {projectedInsights && projectedInsights.count > 1 && assessmentName !== 'Final Test' && (!hasBeenGraded || editingRecordId) && (
@@ -1494,34 +1782,42 @@ export const GradingPortal: React.FC<{
                                         ) : !existingEmailed ? (
                                         <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
                                           <div style={{background:'#FFF7ED',color:'#C2410C',padding:'14px',borderRadius:'13px',fontWeight:'700',fontSize:'1rem',textAlign:'center',border:'1px solid #FED7AA'}}>{assessmentName} saved · not emailed yet</div>
-                                          <button onClick={()=>{setPendingSendRecord(existingRecord);setShowEmailPreview(true);}} disabled={isSubmitting} style={{width:'100%',background:'linear-gradient(135deg,#10B981,#059669)',color:'#fff',border:'none',padding:'14px',borderRadius:'13px',fontWeight:'600',fontSize:'0.98rem',cursor:isSubmitting?'wait':'pointer',boxShadow:'0 8px 18px -8px rgba(16,185,129,0.5)'}}>
+                                          <button onClick={()=>{if(cannotEmail())return;setPendingSendRecord(existingRecord);setShowEmailPreview(true);}} disabled={isSubmitting} style={{width:'100%',background:'linear-gradient(135deg,#10B981,#059669)',color:'#fff',border:'none',padding:'14px',borderRadius:'13px',fontWeight:'600',fontSize:'0.98rem',cursor:isSubmitting?'wait':'pointer',boxShadow:'0 8px 18px -8px rgba(16,185,129,0.5)'}}>
                                             {isSubmitting?'Sending...':'✉ Preview & send email'}
                                           </button>
                                         </div>
                                         ) : (
                                         <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
-                                          <div style={{background:'#ECFDF5',color:'#047857',padding:'14px',borderRadius:'13px',fontWeight:'700',fontSize:'1rem',textAlign:'center',border:'1px solid #A7F3D0'}}>✓ {assessmentName} recorded · emailed</div>
-                                          <button onClick={()=>handleResendEmail(existingRecord)} disabled={isSubmitting} style={{width:'100%',background:'#F1F5F9',color:'#475569',border:'none',padding:'14px',borderRadius:'13px',fontWeight:'600',fontSize:'0.98rem',cursor:isSubmitting?'wait':'pointer'}}>
-                                            {isSubmitting?'Sending...':'Resend grade email'}
+                                          {existingEdited
+                                            ? <div style={{background:'#FFF7ED',color:'#C2410C',padding:'14px',borderRadius:'13px',fontWeight:'700',fontSize:'1rem',textAlign:'center',border:'1px solid #FED7AA'}}>{assessmentName} edited · the student has the earlier version</div>
+                                            : <div style={{background:'#ECFDF5',color:'#047857',padding:'14px',borderRadius:'13px',fontWeight:'700',fontSize:'1rem',textAlign:'center',border:'1px solid #A7F3D0'}}>✓ {assessmentName} recorded · emailed</div>}
+                                          <button onClick={()=>{if(cannotEmail())return;setPendingSendRecord(existingRecord);setShowEmailPreview(true);}} disabled={isSubmitting} style={{width:'100%',background:'#F1F5F9',color:'#475569',border:'none',padding:'14px',borderRadius:'13px',fontWeight:'600',fontSize:'0.98rem',cursor:isSubmitting?'wait':'pointer'}}>
+                                            {isSubmitting?'Sending...':existingEdited?'✉ Preview & send the updated email':'Preview & resend email'}
                                           </button>
                                         </div>
                                         )
                                       ) : notApplicable ? (
-                                        <button onClick={recordNotApplicable} disabled={isSubmitting} style={{width:'100%',background:'#475569',color:'#fff',border:'none',padding:'16px',borderRadius:'14px',fontWeight:'600',fontSize:'1rem',cursor:isSubmitting?'wait':'pointer',boxShadow:'0 12px 24px -8px rgba(71,85,105,0.45)'}}>
+                                        <button onClick={()=>recordNotApplicable()} disabled={isSubmitting} style={{width:'100%',background:'#475569',color:'#fff',border:'none',padding:'16px',borderRadius:'14px',fontWeight:'600',fontSize:'1rem',cursor:isSubmitting?'wait':'pointer',boxShadow:'0 12px 24px -8px rgba(71,85,105,0.45)'}}>
                                           {isSubmitting?'Recording...':'Mark as not applicable (no email)'}
                                         </button>
                                       ) : (
                                         <>
                                           <div style={{display:'flex',gap:'10px'}}>
-                                            <button onClick={saveGradeOnly} disabled={isSubmitting} style={{flex:1,background:'#4F46E5',color:'#fff',border:'none',padding:'16px',borderRadius:'14px',fontWeight:'600',fontSize:'1rem',cursor:isSubmitting?'wait':'pointer',boxShadow:'0 12px 24px -8px rgba(79,70,229,0.5)'}}>
+                                            <button onClick={()=>saveGradeOnly()} disabled={isSubmitting} style={{flex:1,background:'#fff',color:'#4F46E5',border:'1.5px solid #C9C6F7',padding:'16px',borderRadius:'14px',fontWeight:'600',fontSize:'1rem',cursor:isSubmitting?'wait':'pointer'}}>
                                               {isSubmitting?'Saving...':'Save grade'}
                                             </button>
-                                            <button onClick={()=>{setPendingSendRecord(null);setShowEmailPreview(true);}} disabled={isSubmitting} style={{flex:1,background:'linear-gradient(135deg,#10B981,#059669)',color:'#fff',border:'none',padding:'16px',borderRadius:'14px',fontWeight:'600',fontSize:'1rem',cursor:isSubmitting?'wait':'pointer',boxShadow:'0 12px 24px -8px rgba(16,185,129,0.5)'}}>
+                                            <button onClick={()=>saveGradeOnly(true)} disabled={isSubmitting} title="Ctrl+Enter, or Cmd+Enter on a Mac" style={{flex:1,background:'#4F46E5',color:'#fff',border:'none',padding:'16px',borderRadius:'14px',fontWeight:'600',fontSize:'1rem',cursor:isSubmitting?'wait':'pointer',boxShadow:'0 12px 24px -8px rgba(79,70,229,0.5)'}}>
+                                              {isSubmitting?'Saving...':'Save & next student'}
+                                            </button>
+                                            <button onClick={()=>{if(cannotSave()||cannotEmail())return;setPendingSendRecord(null);setShowEmailPreview(true);}} disabled={isSubmitting} style={{flex:1,background:'linear-gradient(135deg,#10B981,#059669)',color:'#fff',border:'none',padding:'16px',borderRadius:'14px',fontWeight:'600',fontSize:'1rem',cursor:isSubmitting?'wait':'pointer',boxShadow:'0 12px 24px -8px rgba(16,185,129,0.5)'}}>
                                               {isSubmitting?'Submitting...':'Save & email student'}
                                             </button>
                                           </div>
-                                          <p style={{margin:'10px 2px 0',fontSize:'0.78rem',color:'#6C7391',textAlign:'center'}}>Save grade records it now without emailing — you can send the email later from Previous records.</p>
+                                          <p style={{margin:'10px 2px 0',fontSize:'0.78rem',color:'#6C7391',textAlign:'center'}}>The first two save without emailing; you can email later. Next opens the next student in the list with no {assessmentName} record.</p>
                                         </>
+                                      )}
+                                      {hasBeenGraded && !editingRecordId && (
+                                        <button onClick={goNextToGrade} disabled={isSubmitting} style={{width:'100%',marginTop:'12px',background:'transparent',color:'#4F46E5',border:'1.5px solid #C9C6F7',padding:'12px',fontWeight:500,fontSize:'0.92rem',cursor:'pointer'}}>Next student to grade</button>
                                       )}
                   </div>
                 </div>
@@ -1546,12 +1842,12 @@ export const GradingPortal: React.FC<{
                                 <PerformanceInsightsCard insights={insights} show={showInsights} onToggle={()=>setShowInsights(v=>!v)} />
                                 {/* ── Previous records ── */}
                                 <PreviousRecordsCard
-                                  records={studentHistory}
+                                  records={displayRecords}
                                   show={showPrevRecords}
                                   onToggle={()=>setShowPrevRecords(v=>!v)}
                                   editingRecordId={editingRecordId}
                                   onCancelEdit={cancelEdit}
-                                  onSend={(hist)=>{setPendingSendRecord(hist);setShowEmailPreview(true);}}
+                                  onSend={(hist:any)=>{if(cannotEmail())return;setPendingSendRecord(hist);setShowEmailPreview(true);}}
                                   isSubmitting={isSubmitting}
                                   onEdit={loadRecordToForm}
                                   onDelete={handleDeleteRecord}
@@ -1575,7 +1871,7 @@ export const GradingPortal: React.FC<{
         assessmentName={assessmentName}
         teacherEmail={teacherEmail}
         getSupabase={async()=>getSupabaseClient((await getToken({template:'supabase'}))||'')}
-        onSaved={(m)=>{ setLessonMap(m); setTickedLessons(null); showToast('Lessons saved','success'); }}
+        onSaved={(m:LessonMap)=>{ setLessonMap(m); setTickedLessons(null); showToast('Lessons saved','success'); }}
       />
 
       {showProgressReport && selectedStudent && (
@@ -1585,6 +1881,8 @@ export const GradingPortal: React.FC<{
           onClose={()=>setShowProgressReport(false)}
           showToast={showToast}
           getToken={getToken}
+          term={termLabel}
+          onStudentUpdated={(st:any)=>{ setStudents(prev=>prev.map(x=>x.id===st.id?{...x,pronoun:st.pronoun}:x)); setSelectedStudent((cur:any)=>cur?.id===st.id?{...cur,pronoun:st.pronoun}:cur); }}
         />
       )}
 

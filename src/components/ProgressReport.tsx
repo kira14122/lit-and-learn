@@ -18,7 +18,7 @@
 // admin sign-in email, so no author check is needed here.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useUser } from '@clerk/clerk-react';
 import { getSupabaseClient } from '../supabaseClient';
 import { generateProgressReport } from '../aiGenerator';
@@ -39,6 +39,8 @@ interface ProgressReportProps {
   onClose: () => void;
   showToast: (t: string, ty: 'success' | 'error') => void;
   getToken: (opts?: any) => Promise<string | null>;
+  term?: string;                         // the portal's term, e.g. "Winter 2027"
+  onStudentUpdated?: (s: any) => void;   // after the pronoun is saved to the profile
 }
 
 const SKILLS = [
@@ -131,11 +133,14 @@ function detNote(t: AnalyzedTest, seed: number): string {
   if (t.status === 'pending') return 'Not yet taken.';
   if (t.status === 'absent') return 'Absent — no marks recorded.';
   const m = Math.round(t.mastery || 0);
-  const sk = [...(t.skills || [])].sort((a, b) => b.pct - a.pct);
-  const first = (l?: string) => (l || '').split(' ')[0].toLowerCase();
-  const s1 = first(sk[0]?.label);
-  const s2 = first(sk[1]?.label);
-  const w1 = first(sk[sk.length - 1]?.label);
+  // Grammar and vocabulary are named separately when they were marked separately.
+  const sk = (t.skills || []).flatMap((s) => s.key !== 'grammar' ? [{ name: s.label.toLowerCase(), pct: s.pct }]
+    : t.gv ? [{ name: 'grammar', pct: t.gv.grammar }, { name: 'vocabulary', pct: t.gv.vocab }]
+    : [{ name: 'grammar and vocabulary', pct: s.pct }]).sort((a, b) => b.pct - a.pct);
+  const s1 = sk[0]?.name || '';
+  const s2 = sk[1]?.name || '';
+  const w1 = sk[sk.length - 1]?.name || '';
+  const many = w1.includes(' and ');
   const p0 = sk[0]?.pct || 0;
   const p1 = sk[1]?.pct || 0;
   const gap = p0 - (sk[sk.length - 1]?.pct || 0);
@@ -153,7 +158,12 @@ function detNote(t: AnalyzedTest, seed: number): string {
 
   // Balanced profile: overall, then note the evenness — no forced weakness.
   if (gap < 10) {
-    return `${overall}, ` + pick([
+    // "Strong right across the board" is only true of a good result.
+    return `${overall}, ` + pick(m < 70 ? [
+      'with similar results in every skill.',
+      'with no one skill far from the others.',
+      'level across the skills, with room to grow in each.',
+    ] : [
       'with even, consistent work across the skills.',
       'strong right across the board.',
       'with no real weak spots to flag.',
@@ -164,27 +174,41 @@ function detNote(t: AnalyzedTest, seed: number): string {
   const twoStrong = !!sk[1] && (p0 - p1) <= 6 && p1 >= 75;
   const strength = twoStrong
     ? pick([`${s1} and ${s2} the clear strengths`, `led by ${s1} and ${s2}`, `strongest in ${s1} and ${s2}`], seed + 2)
+    : p0 < 70
+    ? pick([`best in ${s1}`, `${s1} the best of the skills`], seed + 2)
     : pick([`${s1} the clear strength`, `with ${s1} the standout`, `strongest in ${s1}`, `${s1} particularly good`], seed + 2);
 
   // 3) WEAKNESS — the area to build on
   const weakness = pick([
-    `${w1} the area to build on`,
-    `${w1} needs the most work`,
-    `${w1} is where to focus next`,
-    `with ${w1} still to lift`,
-    `${w1} trailing the rest`,
+    `${w1} ${many ? 'are' : 'is'} the area to build on`,
+    `${w1} ${many ? 'need' : 'needs'} the most work`,
+    `${w1} ${many ? 'are' : 'is'} where to focus next`,
+    `${w1} still ${many ? 'have' : 'has'} the most to gain`,
+    `${w1} ${many ? 'trail' : 'trails'} the rest`,
   ], seed + 3);
 
   const join = pick([`, ${strength}; `, `, ${strength}, while `, ` \u2014 ${strength}, though `], seed + 4);
   return `${overall}${join}${weakness}.`;
 }
 
-const currentAcademicTerm = (): string => {
+// The report's term label, from the portal's term. It used to end in "Term 1"
+// all year, so a Winter report was saved over the Fall one (a report is stored
+// once per student and label).
+//   Fall 2026 -> 2026–2027 · Term 1    Winter 2027 -> 2026–2027 · Term 2
+//   Summer 2027 -> 2026–2027 · Term 3
+const reportTermLabel = (term?: string): string => {
   const now = new Date();
-  const y = now.getFullYear();
-  const start = now.getMonth() >= 7 ? y : y - 1; // academic year rolls in August
-  return `${start}–${start + 1} · Term 1`;
+  const m = String(term || '').match(/^(Winter|Summer|Fall)\s+(\d{4})$/);
+  const month = now.getMonth();
+  const season = m ? m[1] : month >= 8 ? 'Fall' : month >= 4 ? 'Summer' : 'Winter';
+  const y = m ? Number(m[2]) : now.getFullYear();
+  const start = season === 'Fall' ? y : y - 1;
+  return `${start}–${start + 1} · Term ${season === 'Fall' ? 1 : season === 'Winter' ? 2 : 3}`;
 };
+
+// Notes that only describe a test's status. If the test has been marked since
+// the report was saved, these are out of date and are written again.
+const STATUS_NOTES = ['', 'Not yet taken.', 'Absent — no marks recorded.'];
 
 const ALL_TRAITS = [
   'hardworking', 'punctual', 'serious', 'brilliant', 'motivated',
@@ -192,10 +216,16 @@ const ALL_TRAITS = [
   'enthusiastic', 'exceptional',
 ];
 
-export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades, onClose, showToast, getToken }) => {
+export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades, onClose, showToast, getToken, term: portalTerm, onStudentUpdated }) => {
   const { user } = useUser();
 
-  const tests = useMemo(() => analyzeTests(grades), [grades]);
+  const liveTests = useMemo(() => analyzeTests(grades), [grades]);
+  // A report opened from another term shows the results saved with it.
+  const [opened, setOpened] = useState<any | null>(null);
+  const tests: AnalyzedTest[] = useMemo(
+    () => (Array.isArray(opened?.results_snapshot?.tests) ? opened.results_snapshot.tests : liveTests), [opened, liveTests]);
+  const shownLevel = opened ? opened.level : student.course_level;
+  const shownTime  = opened ? opened.class_time : student.class_time;
   const graded = useMemo(() => tests.filter((t) => t.status === 'graded'), [tests]);
 
   const profile = useMemo(() => {
@@ -244,7 +274,7 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
   }, [tests]);
 
   // ── state ──────────────────────────────────────────────────────────────────
-  const [term, setTerm] = useState(currentAcademicTerm());
+  const [term, setTerm] = useState(() => reportTermLabel(portalTerm));
   const [traits, setTraits] = useState<string[]>([]);
   const [includeProgression, setIncludeProgression] = useState(false);
   const [notes, setNotes] = useState<string[]>(() => tests.map((t, i) => detNote(t, i + 1)));
@@ -254,6 +284,24 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
+  // Saving is off until we know whether a report already exists, so a saved
+  // report can never be replaced by an empty page after a failed load.
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [savedReports, setSavedReports] = useState<any[]>([]);
+  const [openedTerm, setOpenedTerm] = useState('');        // label of the saved report on screen
+  // Second press before something is lost: which button is waiting.
+  const [armed, setArmed] = useState<'' | 'write' | 'vary' | 'refine' | 'ai' | 'close' | 'save' | 'open'>('');
+  const lastAuto = useRef('');                             // report text written by a button, unedited
+  const signature = JSON.stringify([term, traits, includeProgression, notes, reportText]);
+  const baseline = useRef(signature);                      // as last loaded or saved
+  const dirty = signature !== baseline.current;
+  useEffect(() => { setArmed(''); }, [signature]);
+  const secondPress = (which: typeof armed, needed: boolean): boolean => {
+    if (!needed || armed === which) { setArmed(''); return true; }
+    setArmed(which); return false;
+  };
+  const mayReplaceText = (which: typeof armed) => secondPress(which, !!reportText.trim() && reportText !== lastAuto.current);
+  const setAutoText = (t: string) => { lastAuto.current = t; setReportText(t); };
 
   // ── Report inputs the marks cannot supply ────────────────────────────────
   // Pronoun is stored on the profile so it is set once per student. Attendance
@@ -290,19 +338,28 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
     };
   };
 
+  const canWrite = (): boolean => {
+    if (!pronoun) { showToast('Set the pronoun first.', 'error'); return false; }
+    if (!graded.length && !missedAllTests) { showToast('No graded tests yet — nothing to report on.', 'error'); return false; }
+    return true;
+  };
+
   const refine = async () => {
-    if (!pronoun) { showToast('Set the pronoun first.', 'error'); return; }
+    if (!canWrite() || !mayReplaceText('refine')) return;
     setRefining(true);
     try {
       const input = reportInput();
       const plan = buildReport(input);
       const out = await refineReport(input, plan);
-      setReportText(out.text);
+      setAutoText(out.text);
       setSource(out.usedAI ? 'ai' : 'engine');
       showToast(
         out.usedAI ? 'Reworded' : `Kept the plain version — ${out.reason}`,
         out.usedAI ? 'success' : 'error'
       );
+    } catch (e) {
+      console.error('refineReport failed:', e);
+      showToast('Could not reword the report. Please try again.', 'error');
     } finally { setRefining(false); }
   };
   const [effortClause, setEffortClause] = useState(true);
@@ -311,7 +368,9 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
     setPronoun(v);
     try {
       const supabase = getSupabaseClient((await getToken({ template: 'supabase' })) || '');
-      await supabase.from('profiles').update({ pronoun: v }).eq('id', student.id);
+      const { data, error } = await supabase.from('profiles').update({ pronoun: v }).eq('id', student.id).select('id');
+      if (error || !data?.length) throw error || new Error('Nothing was updated');
+      onStudentUpdated?.({ ...student, pronoun: v }); // so it is still set when this student is opened again
     } catch { showToast('Pronoun set for this report, but could not be saved.', 'error'); }
   };
 
@@ -326,40 +385,64 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
   }, [tests]);
 
   const missedAllTests = useMemo(
-    () => tests.length > 0 && tests.every((t: any) => t.status === 'pending' || t.status === 'absent'),
+    () => { // a test that did not apply is not a missed one
+      const applied = tests.filter((t: any) => t.status !== 'na');
+      return applied.length > 0 && applied.every((t: any) => t.status === 'pending' || t.status === 'absent');
+    },
     [tests]
   );
 
   const writeReport = (nextShape = false) => {
-    if (!pronoun) { showToast('Set the pronoun first.', 'error'); return; }
+    if (!canWrite() || !mayReplaceText(nextShape ? 'vary' : 'write')) return;
     const v = nextShape ? variant + 1 : variant;
     if (nextShape) setVariant(v);
     const out = buildReport({ ...reportInput(), variant: v });
-    setReportText(out.text);
+    setAutoText(out.text);
     setSource('engine');
     showToast(nextShape ? `Rewritten — ${out.structure}` : (out.passes ? 'Report written — this student passes' : 'Report written'), 'success');
   };
 
-  // Load a previously saved report for this student (most recent), if any.
+  // Puts a saved report on screen. fromOtherTerm: show the results saved with it.
+  const showSaved = (r: any, fromOtherTerm: boolean) => {
+    const own: AnalyzedTest[] = fromOtherTerm && Array.isArray(r.results_snapshot?.tests) ? r.results_snapshot.tests : liveTests;
+    const savedNotes: { name: string; note: string }[] = Array.isArray(r.test_notes) ? r.test_notes : [];
+    const nextNotes = own.map((t, i) => {
+      const saved = savedNotes.find((n) => n.name === t.name)?.note;
+      return saved == null || (!fromOtherTerm && STATUS_NOTES.includes(saved)) ? detNote(t, i + 1) : saved;
+    });
+    const nextTraits = Array.isArray(r.traits) ? r.traits : [];
+    const text = Array.isArray(r.report_paragraphs) ? r.report_paragraphs.join('\n\n') : '';
+    setOpened(fromOtherTerm ? r : null);
+    setTerm(r.term); setTraits(nextTraits); setIncludeProgression(!!r.include_progression);
+    setNotes(nextNotes); setReportText(text); setSource('none');
+    lastAuto.current = '';
+    baseline.current = JSON.stringify([r.term, nextTraits, !!r.include_progression, nextNotes, text]);
+    setOpenedTerm(r.term); setLoadedExisting(true);
+  };
+
+  // Load this term's saved report, if there is one. Reports from other terms are
+  // listed, never loaded into this term's page.
+  const loadSaved = async (isCancelled: () => boolean = () => false) => {
+    setLoadState('loading');
+    try {
+      const supabase = getSupabaseClient((await getToken({ template: 'supabase' })) || '');
+      const { data, error } = await supabase
+        .from('progress_reports').select('*')
+        .eq('student_id', student.id).order('updated_at', { ascending: false });
+      if (error) throw error;
+      if (isCancelled()) return;
+      setSavedReports(data || []);
+      const mine = (data || []).find((r: any) => r.term === reportTermLabel(portalTerm));
+      if (mine) showSaved(mine, false);
+      setLoadState('ready');
+    } catch (e) {
+      console.error('load progress report failed:', e);
+      if (!isCancelled()) setLoadState('error');
+    }
+  };
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const supabase = getSupabaseClient((await getToken({ template: 'supabase' })) || '');
-        const { data } = await supabase
-          .from('progress_reports').select('*')
-          .eq('student_id', student.id).order('updated_at', { ascending: false }).limit(1);
-        if (cancelled || !data || !data[0]) return;
-        const r = data[0];
-        setTerm(r.term || currentAcademicTerm());
-        setTraits(Array.isArray(r.traits) ? r.traits : []);
-        setIncludeProgression(!!r.include_progression);
-        const savedNotes: { name: string; note: string }[] = Array.isArray(r.test_notes) ? r.test_notes : [];
-        setNotes(tests.map((t) => savedNotes.find((n) => n.name === t.name)?.note ?? detNote(t, 1)));
-        setReportText(Array.isArray(r.report_paragraphs) ? r.report_paragraphs.join('\n\n') : '');
-        setLoadedExisting(true);
-      } catch { /* no saved report yet — keep deterministic defaults */ }
-    })();
+    loadSaved(() => cancelled);
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [student.id]);
@@ -379,7 +462,7 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
 
   const buildInput = (): ProgressReportInput => ({
     studentName: student.full_name || 'Student',
-    level: student.course_level || '',
+    level: shownLevel || '',
     tests: tests.map((t) => ({
       name: t.name,
       weight: t.weight,
@@ -392,15 +475,18 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
     strengths: autoStrengths,
     focusSkill: weakSkill ? { label: weakSkill.label, trend: weakSkill.trend } : null,
     includeProgression,
-    meetsRequirements: standing != null ? standing >= PASS_THRESHOLD : undefined,
+    // The same verdict the panel shows and the written report uses.
+    meetsRequirements: tests.some((t) => t.status !== 'na' && t.weight > 0) ? passStanding >= PASS_MARK : undefined,
   });
 
   const handleGenerate = async () => {
     if (!graded.length) { showToast('No graded tests yet — nothing to report on.', 'error'); return; }
+    if (!mayReplaceText('ai')) return;
     setGenerating(true);
     try {
       const out = await generateProgressReport(buildInput());
-      setReportText(out.reportParagraphs.join('\n\n'));
+      setAutoText(out.reportParagraphs.join('\n\n'));
+      setSource('ai');
       // Notes stay deterministic (fixed overall → strength → weakness structure);
       // the model only writes the back-page report, so notes never drift.
     } catch (e) {
@@ -414,16 +500,20 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
   const handleSave = async () => {
     if (!reportText.trim()) { showToast('Write or generate the report before saving.', 'error'); return; }
     if (!term.trim()) { showToast('Add a term label before saving.', 'error'); return; }
+    if (loadState !== 'ready') return;
+    const label = term.trim();
+    // Saving under the label of a different saved report would replace that one.
+    if (!secondPress('save', label !== openedTerm && savedReports.some((r) => r.term === label))) return;
     setSaving(true);
     try {
       const supabase = getSupabaseClient((await getToken({ template: 'supabase' })) || '');
-      const { error } = await supabase.from('progress_reports').upsert({
+      const row = {
         student_id: student.id,
         student_name: student.full_name,
         student_email: student.email,
-        level: student.course_level,
-        class_time: student.class_time,
-        term: term.trim(),
+        level: shownLevel,
+        class_time: shownTime,
+        term: label,
         test_notes: tests.map((t, i) => ({ name: t.name, note: notes[i] || '' })),
         report_paragraphs: reportText.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean),
         traits,
@@ -433,8 +523,11 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
         results_snapshot: { tests, profile, standing },
         standing: standing != null ? Number(standing.toFixed(2)) : null,
         author_email: user?.primaryEmailAddress?.emailAddress ?? null,
-      }, { onConflict: 'student_id,term' });
+      };
+      const { error } = await supabase.from('progress_reports').upsert(row, { onConflict: 'student_id,term' });
       if (error) throw error;
+      baseline.current = signature; setOpenedTerm(label); setLoadedExisting(true);
+      setSavedReports((prev) => [row, ...prev.filter((r) => r.term !== label)]);
       showToast('Progress report saved.', 'success');
     } catch (e: any) {
       console.error('save progress report failed:', e);
@@ -458,6 +551,7 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
     const source = document.querySelector('.pr-print-area');
     if (!source) { window.print(); return; }
 
+    document.getElementById('pr-print-root')?.remove(); // left over if an earlier print never reported back
     const holder = document.createElement('div');
     holder.id = 'pr-print-root';
     holder.innerHTML = (source as HTMLElement).innerHTML;
@@ -472,8 +566,10 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
     window.addEventListener('afterprint', cleanup);
 
     window.print();
-    // Safari does not always fire afterprint; this is the backstop.
-    setTimeout(() => { if (document.getElementById('pr-print-root')) cleanup(); }, 1500);
+    // Safari does not always fire afterprint, and it can return from print()
+    // while its dialog is still open. The backstop therefore waits a full minute;
+    // removing the copy sooner printed a blank page. It is hidden on screen.
+    setTimeout(() => { if (holder.isConnected) cleanup(); }, 60000);
   };
   // ── render ───────────────────────────────────────────────────────────────────
   // Two surfaces, two rulebooks.
@@ -493,17 +589,25 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
         {/* toolbar (not printed) */}
         <div style={PR.toolbar} className="pr-no-print">
           <div style={{ display: 'flex', alignItems: 'center', gap: SP.md }}>
-            <button onClick={onClose} style={btn('default')}><IconChevronLeft /> Back</button>
+            <button onClick={() => { if (secondPress('close', dirty)) onClose(); }} style={btn('default', armed === 'close' ? { color: C.bad } : undefined)}><IconChevronLeft /> {armed === 'close' ? 'Leave without saving?' : 'Back'}</button>
             <span style={T.title}>Progress report</span>
             {loadedExisting && <span style={PR.savedTag}>Editing saved report</span>}
+            {dirty && <span style={PR.savedTag}>Not saved</span>}
           </div>
           <div style={{ display: 'flex', gap: SP.sm }}>
             <button onClick={handlePrint} style={btn('default')}><IconFile /> Export PDF</button>
-            <button onClick={handleSave} disabled={saving} style={btn('primary', saving ? { opacity: 0.6, cursor: 'wait' } : undefined)}>
-              <IconSave /> {saving ? 'Saving…' : 'Save to portal'}
+            <button onClick={handleSave} disabled={saving || loadState !== 'ready'} style={btn('primary', saving || loadState !== 'ready' ? { opacity: 0.6, cursor: 'wait' } : undefined)}>
+              <IconSave /> {saving ? 'Saving…' : loadState === 'loading' ? 'Checking…' : armed === 'save' ? `Replace the ${term.trim()} report?` : 'Save to portal'}
             </button>
           </div>
         </div>
+
+        {loadState === 'error' && (
+          <div className="pr-no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: SP.md, flexWrap: 'wrap', background: C.badTint, color: C.bad, padding: `${SP.md} ${SP.xl}`, fontSize: 14 }}>
+            <span>Could not check for a saved report, so saving is off.</span>
+            <button onClick={() => { if (secondPress('open', dirty)) loadSaved(); }} style={btn('default')}>{armed === 'open' ? 'Replace what you wrote?' : 'Try again'}</button>
+          </div>
+        )}
 
         <div style={PR.body}>
           {/* ── controls column ── */}
@@ -513,12 +617,13 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
               <div style={{ ...T.micro, marginBottom: SP.xs }}>Writing report for</div>
               <div style={T.display}>{student.full_name}</div>
               <div style={{ ...T.meta, color: C.ink3, marginTop: SP.xs }}>
-                {student.course_level}{student.class_time ? ` · ${student.class_time}` : ''}
+                {shownLevel}{shownTime ? ` · ${shownTime}` : ''}
               </div>
               <div style={{ ...PR.standingRow, borderBottom: `1px solid ${C.lineSoft}`, paddingBottom: SP.md, marginBottom: SP.md }}>
                 <div>
                   <span style={{ ...T.micro, marginBottom: 0 }}>Verdict</span>
                   <div style={{ ...T.meta, ...NUM, color: C.ink3 }}>{Math.round(passStanding)}% of the whole term</div>
+                  {tests.some((t) => t.status === 'pending' && t.weight > 0) && <div style={{ ...T.meta, fontSize: 12, color: C.ink3 }}>A test not taken yet counts as 0</div>}
                 </div>
                 <span style={{ ...T.title, color: passStanding >= PASS_MARK ? C.good : C.bad }}>
                   {passStanding >= PASS_MARK ? 'Passes' : 'Does not pass'}
@@ -536,6 +641,17 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
               <label style={PR.lbl}>Term</label>
               <input value={term} onChange={(e) => setTerm(e.target.value)} style={PR.input} placeholder="2025–2026 · Term 2" />
               <p style={PR.hint}>Saving the same term again updates this report.</p>
+              {savedReports.some((r) => r.term !== openedTerm) && (
+                <div style={{ ...PR.hint, marginTop: SP.md }}>
+                  Other saved reports for this student:
+                  {savedReports.filter((r) => r.term !== openedTerm).map((r) => (
+                    <button key={r.term} onClick={() => { if (secondPress('open', dirty)) showSaved(r, r.term !== reportTermLabel(portalTerm)); }}
+                      style={btn('quiet', { display: 'block', padding: '6px 0', fontSize: '13px', color: C.accent })}>
+                      {armed === 'open' ? `Leave this one unsaved and open ${r.term}?` : `Open ${r.term}`}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div style={PR.card}>
@@ -602,15 +718,15 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
 
             <button onClick={() => writeReport(false)} disabled={!pronoun}
               style={btn('primary', { width: '100%', padding: '13px', fontSize: '15px', ...(!pronoun ? { opacity: 0.5, cursor: 'not-allowed' } : null) })}>
-              Write the report
+              {armed === 'write' ? 'Replace your edited text?' : 'Write the report'}
             </button>
             <button onClick={() => writeReport(true)} disabled={!pronoun || !reportText}
               style={btn('default', { width: '100%', marginTop: SP.sm, ...(!pronoun || !reportText ? { opacity: 0.5, cursor: 'not-allowed' } : null) })}>
-              Try a different wording
+              {armed === 'vary' ? 'Replace your edited text?' : 'Try a different wording'}
             </button>
             <button onClick={refine} disabled={!pronoun || refining}
               style={btn('default', { width: '100%', marginTop: SP.sm, ...(!pronoun || refining ? { opacity: 0.5, cursor: 'wait' } : null) })}>
-              {refining ? 'Rewording…' : 'Reword with AI'}
+              {refining ? 'Rewording…' : armed === 'refine' ? 'Replace your edited text?' : 'Reword with AI'}
             </button>
             <p style={{ ...PR.hint, textAlign: 'center', marginTop: SP.sm }}>
               {STRUCTURE_COUNT} sentence structures. The AI only rewords — the marks, the skills and the
@@ -621,7 +737,7 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
 
             <button onClick={handleGenerate} disabled={generating}
               style={btn('primary', { width: '100%', padding: '13px', fontSize: '15px', ...(generating ? { opacity: 0.6, cursor: 'wait' } : null) })}>
-              <IconSparkle /> {generating ? 'Writing…' : reportText ? 'Re-generate report' : 'Generate report'}
+              <IconSparkle /> {generating ? 'Writing…' : armed === 'ai' ? 'Replace your edited text?' : reportText ? 'Re-generate report' : 'Generate report'}
             </button>
             <p style={{ ...PR.hint, textAlign: 'center', marginTop: 0 }}>Unique per student · you edit freely afterwards</p>
           </div>
@@ -642,7 +758,7 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 18, color: C.ink }}>{student.full_name}</div>
                     <div style={{ ...T.micro, textTransform: 'none', letterSpacing: 0, marginTop: 2 }}>
-                      {student.course_level}{student.class_time ? ` · ${student.class_time}` : ''} · {term}
+                      {shownLevel}{shownTime ? ` · ${shownTime}` : ''} · {term}
                     </div>
                   </div>
                 </div>
@@ -780,7 +896,7 @@ const PR: Record<string, React.CSSProperties> = {
   input:     { width: '100%', boxSizing: 'border-box', border: `1px solid ${C.line}`, borderRadius: R.control, padding: '9px 11px', fontSize: 15, outline: 'none', color: C.ink, background: C.paper, font: 'inherit' },
 
   chip:      { fontSize: 13, lineHeight: 1, padding: '8px 12px', borderRadius: R.pill, border: `1px solid ${C.line}`, background: C.paper, color: C.ink2, cursor: 'pointer', font: 'inherit' },
-  chipOn:    { background: C.accent, borderColor: C.accent, color: C.paper },
+  chipOn:    { background: C.accent, border: `1px solid ${C.accent}`, color: C.paper },
   readRow:   { display: 'flex', justifyContent: 'space-between', gap: SP.md, fontSize: 13, padding: '5px 0' },
   toggle:    { position: 'relative', width: 36, height: 20, borderRadius: R.pill, flexShrink: 0, marginTop: 2, transition: 'background .15s', display: 'inline-block' },
   knob:      { position: 'absolute', top: 2, width: 16, height: 16, borderRadius: R.pill, background: C.paper, transition: 'left .15s', boxShadow: '0 1px 2px rgba(15,23,42,0.2)' },
@@ -816,6 +932,7 @@ const PR_CSS = `
 .pr-report-box:focus{ border-color:${C.accent}; box-shadow:0 0 0 3px rgba(79,70,229,0.12); }
 
 .pr-print-only { display: none; }
+@media screen { #pr-print-root { display: none; } }
 
 @media print {
   /* The report is copied to #pr-print-root, a direct child of body, so hiding
@@ -864,6 +981,7 @@ const PR_CSS = `
     margin: 0 !important;
   }
 
-  @page { size: A4; margin: 16mm 18mm; }
+  /* no fixed size: the report uses the paper in the printer (Letter or A4) */
+  @page { margin: 16mm 18mm; }
 }
 `;
