@@ -82,11 +82,12 @@ export const LivePlayer: React.FC = () => {
   const [correctCount, setCorrectCount] = useState<number>(0);
 
   const [feedbackState, setFeedbackState] = useState<{ isCorrect: boolean; selectedKey: string | null; timedOut: boolean } | null>(null);
-  const [timeLeft, setTimeLeft] = useState<number | null>(null);
+  const [timer, setTimer] = useState<{ i: number; left: number | null }>({ i: -1, left: null });
   const [totalTimeMs, setTotalTimeMs] = useState<number>(0);
 
-  const processingRef = useRef(false);
-  const unsavedRef = useRef<Record<string, any> | null>(null);   // last answer that could not be saved
+  const answeredRef = useRef<number>(-1);                          // question index already answered
+  const pendingRef = useRef<Record<string, any> | null>(null);    // newest totals not yet saved
+  const sendingRef = useRef(false);
   const loadingRef = useRef(false);
   const questionStartRef = useRef<number>(Date.now());
   // Nickname used to seed the shuffle, frozen at join time so later edits to the
@@ -211,18 +212,21 @@ export const LivePlayer: React.FC = () => {
     if (session?.status !== 'active' || questions.length === 0 || isFinished || feedbackState) return;
     const start = Date.now();
     questionStartRef.current = start;
-    if (session.time_limit == null) { setTimeLeft(null); return; }
+    const i = currentQuestionIndex;
+    if (session.time_limit == null) { setTimer({ i, left: null }); return; }
     const limit = Number(session.time_limit);
-    const tick = () => setTimeLeft(Math.max(0, limit - Math.floor((Date.now() - start) / 1000)));
+    const tick = () => setTimer({ i, left: Math.max(0, limit - Math.floor((Date.now() - start) / 1000)) });
     tick();
     const id = window.setInterval(tick, 250);
     document.addEventListener('visibilitychange', tick);
     return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', tick); };
   }, [currentQuestionIndex, questions.length, session?.status, isFinished, !!feedbackState, session?.time_limit]);
 
+  // Time's up only for the question the clock was counting
+  const timeLeft = timer.i === currentQuestionIndex ? timer.left : null;
   useEffect(() => {
-    if (timeLeft === 0 && session?.status === 'active' && !isFinished && !feedbackState) handleAnswer(null);
-  }, [timeLeft, session?.status, isFinished, !!feedbackState]);
+    if (timer.i === currentQuestionIndex && timer.left === 0 && session?.status === 'active' && !isFinished && !feedbackState) handleAnswer(null);
+  }, [timer, currentQuestionIndex, session?.status, isFinished, !!feedbackState]);
 
   // FIX 6: a player who rejoins having answered every question lands past the end
   // of the deck. Send them to the finished screen instead.
@@ -247,17 +251,24 @@ export const LivePlayer: React.FC = () => {
     return () => { cancelled = true; window.removeEventListener('online', stamp); };
   }, [isFinished, participantId]);
 
-  // The values above are totals, so re-sending the newest one is always safe
+  // Saves the newest totals. Totals (not "add 1"), so sending the newest one is
+  // always correct, and an older save can never land after a newer one.
+  const sendLatest = async (id: string | null) => {
+    if (!id || sendingRef.current) return;
+    sendingRef.current = true;
+    try {
+      while (pendingRef.current) {
+        const update = pendingRef.current;
+        const supabase = getSupabaseClient('');
+        const ok = await runWrite(() => supabase.from('live_participants').update(update).eq('id', id));
+        if (!ok) break;                                    // keep it; try again later
+        if (pendingRef.current === update) pendingRef.current = null;
+      }
+    } finally { sendingRef.current = false; }
+  };
   useEffect(() => {
     if (!participantId) return;
-    const retry = async () => {
-      const update = unsavedRef.current;
-      if (!update || document.visibilityState === 'hidden') return;
-      const supabase = getSupabaseClient('');
-      if (await runWrite(() => supabase.from('live_participants').update(update).eq('id', participantId))) {
-        if (unsavedRef.current === update) unsavedRef.current = null;
-      }
-    };
+    const retry = () => { if (pendingRef.current && document.visibilityState !== 'hidden') sendLatest(participantId); };
     window.addEventListener('online', retry);
     document.addEventListener('visibilitychange', retry);
     const id = window.setInterval(retry, POLL_MS);
@@ -274,6 +285,7 @@ export const LivePlayer: React.FC = () => {
     setCorrectCount(Number(player.correct_answers) || 0);
     setTotalTimeMs(player.total_time ? Number(player.total_time) * 1000 : 0);
     setCurrentQuestionIndex(Number(player.answered_count) || 0);
+    answeredRef.current = (Number(player.answered_count) || 0) - 1;
   };
 
   const findPlayer = async (supabase: any, sessionId: string, name: string) => {
@@ -356,53 +368,47 @@ export const LivePlayer: React.FC = () => {
 
   const handleJoin = (e: React.FormEvent) => { e.preventDefault(); joinGame(pin, nickname); };
 
-  const handleAnswer = async (selectedKey: string | null) => {
-    if (processingRef.current || isFinished || feedbackState || gameEnded) return;
-    processingRef.current = true;
+  const handleAnswer = (selectedKey: string | null) => {
+    // One answer per question. This guard is cleared by moving on, never by the
+    // network, so a slow save can't block the next question.
+    if (answeredRef.current === currentQuestionIndex || isFinished || feedbackState || gameEnded) return;
+    const currentQ = questions[currentQuestionIndex];
+    if (!currentQ) return;
+    answeredRef.current = currentQuestionIndex;
 
-    // FIX 10: try/finally, so an error can never lock the player out of answering.
-    try {
-      const currentQ = questions[currentQuestionIndex];
-      if (!currentQ) return;
+    const isCorrect = selectedKey !== null && selectedKey === currentQ.correctAnswer;
+    setFeedbackState({ isCorrect, selectedKey, timedOut: selectedKey === null });
 
-      const isCorrect = selectedKey !== null && selectedKey === currentQ.correctAnswer;
-      setFeedbackState({ isCorrect, selectedKey, timedOut: selectedKey === null });
+    // answered_count comes from the position in the deck, so it only goes up and
+    // can never pass the number of questions; correct_answers is capped too.
+    const newAnsweredCount = Math.min(currentQuestionIndex + 1, questions.length);
+    const newCorrectCount = Math.min(isCorrect ? correctCount + 1 : correctCount, questions.length);
+    if (isCorrect) setCorrectCount(newCorrectCount);
 
-      // answered_count comes from the position in the deck, so it only goes up and
-      // can never pass the number of questions; correct_answers is capped too.
-      const newAnsweredCount = Math.min(currentQuestionIndex + 1, questions.length);
-      const newCorrectCount = Math.min(isCorrect ? correctCount + 1 : correctCount, questions.length);
-      if (isCorrect) setCorrectCount(newCorrectCount);
+    const maxTimeMs = session?.time_limit ? session.time_limit * 1000 : null;
+    const timeTakenMs = selectedKey === null ? (maxTimeMs || 20000) : Math.min(Date.now() - questionStartRef.current, maxTimeMs || Infinity);
+    const newTotalTimeMs = totalTimeMs + timeTakenMs;
+    setTotalTimeMs(newTotalTimeMs);
 
-      const maxTimeMs = session?.time_limit ? session.time_limit * 1000 : null;
-      const timeTakenMs = selectedKey === null ? (maxTimeMs || 20000) : Math.min(Date.now() - questionStartRef.current, maxTimeMs || Infinity);
-      const newTotalTimeMs = totalTimeMs + timeTakenMs;
-      setTotalTimeMs(newTotalTimeMs);
-
-      let newScore = score;
-      if (isCorrect) {
-        if (maxTimeMs) {
-          const timeRatio = Math.min(timeTakenMs / maxTimeMs, 1);
-          newScore = score + 100 + Math.floor(100 * (1 - timeRatio));
-        } else {
-          newScore = score + 100;
-        }
-        setScore(newScore);
+    let newScore = score;
+    if (isCorrect) {
+      if (maxTimeMs) {
+        const timeRatio = Math.min(timeTakenMs / maxTimeMs, 1);
+        newScore = score + 100 + Math.floor(100 * (1 - timeRatio));
+      } else {
+        newScore = score + 100;
       }
-
-      const supabase = getSupabaseClient('');
-      const update = {
-        score: newScore,
-        total_time: parseFloat((newTotalTimeMs / 1000).toFixed(1)),
-        correct_answers: newCorrectCount,
-        answered_count: newAnsweredCount,
-        total_questions: questions.length,
-      };
-      const saved = await runWrite(() => supabase.from('live_participants').update(update).eq('id', participantId));
-      unsavedRef.current = saved ? null : update;
-    } finally {
-      processingRef.current = false;
+      setScore(newScore);
     }
+
+    pendingRef.current = {
+      score: newScore,
+      total_time: parseFloat((newTotalTimeMs / 1000).toFixed(1)),
+      correct_answers: newCorrectCount,
+      answered_count: newAnsweredCount,
+      total_questions: questions.length,
+    };
+    sendLatest(participantId);
   };
 
   const handleNextQuestion = () => {
@@ -437,7 +443,7 @@ export const LivePlayer: React.FC = () => {
     <div style={{ minHeight: '100vh', background: theme.bg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '20px', boxSizing: 'border-box', fontFamily: '"Fredoka", sans-serif', transition: 'background 0.5s ease' }}>
 
       {teamMode && team && !gameEnded && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, background: theme.accent, color: '#fff', textAlign: 'center', padding: '14px', fontWeight: 700, letterSpacing: '2px', textTransform: 'uppercase', boxShadow: '0 4px 15px rgba(0,0,0,0.1)', zIndex: 50, fontSize: '0.9rem' }}>
+        <div style={{ position: 'sticky', top: 0, alignSelf: 'stretch', margin: '-20px -20px 0', background: theme.accent, color: '#fff', textAlign: 'center', padding: '14px', fontWeight: 700, letterSpacing: '2px', textTransform: 'uppercase', boxShadow: '0 4px 15px rgba(0,0,0,0.1)', zIndex: 50, fontSize: '0.9rem' }}>
           Team {team === 'blue' ? 'Blue' : 'Red'}
         </div>
       )}
