@@ -279,6 +279,14 @@ export const MyLibrary: React.FC = () => {
     else if (menuOpenerRef.current) { menuOpenerRef.current.focus({ preventScroll: true }); menuOpenerRef.current = null; }
   }, [menu?.id, menu?.mode]);
 
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+    const stop = (e: DragEvent) => { if (hasFiles(e)) e.preventDefault(); };
+    window.addEventListener('dragover', stop);
+    window.addEventListener('drop', stop);
+    return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop); };
+  }, []);
+
   // ── Storage summary ─────────────────────────────────────────────────────────
   const usedBytes = useMemo(() => files.reduce((s, f) => s + (Number(f.file_size) || 0), 0), [files]);
   const usedPct   = (usedBytes / QUOTA_BYTES) * 100;
@@ -727,7 +735,10 @@ export const MyLibrary: React.FC = () => {
   const selectedIds = visibleSelected.map(f => f.id);
 
   return (
-    <div ref={rootRef} className="ml-root" style={{ backgroundColor: '#fff', borderRadius: '32px', padding: '28px', border: '1px solid #E2E8F0', boxShadow: '0 10px 30px rgba(0,0,0,0.02)', color: '#0F172A' }}>
+    <div ref={rootRef} className="ml-root"
+      onDragOver={e => { if (Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault(); }}
+      onDrop={e => { if (e.dataTransfer.files?.length && !uploadOpen) { e.preventDefault(); openUpload(e.dataTransfer.files); } }}
+      style={{ backgroundColor: '#fff', borderRadius: '32px', padding: '28px', border: '1px solid #E2E8F0', boxShadow: '0 10px 30px rgba(0,0,0,0.02)', color: '#0F172A' }}>
       <style>{CSS}</style>
       <input ref={fileInputRef} type="file" multiple onChange={onPickFiles} style={{ display: 'none' }} />
       <input ref={replaceInputRef} type="file" onChange={onPickReplace} style={{ display: 'none' }} />
@@ -945,327 +956,333 @@ export const MyLibrary: React.FC = () => {
         </div>
       )}
 
-      {/* Message (above the selection bar when it shows) */}
-      {toast && createPortal(
-        <div className="ml-root" role="status" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: selCount > 0 ? '100px' : '24px', zIndex: 9999, fontFamily: font, width: 'max-content', maxWidth: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', background: toast.type === 'success' ? '#0F172A' : '#7F1D1D', color: '#fff', borderRadius: '16px', padding: '10px 10px 10px 20px', boxShadow: '0 16px 36px -14px rgba(15,23,42,0.6)' }}>
-          {toast.type === 'success' ? <IconCheck /> : <IconAlert />}
-          <span style={{ fontSize: '15px', fontWeight: 500, marginRight: '8px' }}>{toast.text}</span>
-          {toast.actions?.map(a => (
-            <button key={a.label} className={a.primary ? '' : 'ml-bar'} onClick={a.run} style={a.primary ? { ...S.barBtn, border: 'none', background: '#fff', color: '#0F172A', fontWeight: 600 } : S.barBtn}>{a.label}</button>
-          ))}
-          <button onClick={() => setToast(null)} aria-label="Close message" style={S.iconBtn}><IconClose s={16} c="#CBD5E1" /></button>
-        </div>,
-        document.body
-      )}
-
-      {/* Row menu */}
-      {menu && menuRow && (
-        <>
-          <div onClick={() => setMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 9980 }} />
-          <div ref={menuRef} role="menu" aria-label={`Actions for ${menuRow.title}`} style={{ position: 'fixed', top: menu.top, right: menu.right, zIndex: 9981, width: '216px', padding: '6px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 16px 36px -12px rgba(15,23,42,0.28)' }}>
-            {menu.mode === 'main' ? (
-              <>
-                <button role="menuitem" className="ml-item" onClick={() => openPreview(menuRow)} style={S.menuItem}>Preview</button>
-                <button role="menuitem" className="ml-item" onClick={() => openEdit(menuRow)} style={S.menuItem}>Edit details</button>
-                <button role="menuitem" className="ml-item" onClick={() => setMenu({ ...menu, mode: 'move' })} style={S.menuItem}>Move to skill <IconChevR /></button>
-                <button role="menuitem" className="ml-item" onClick={() => startReplace(menuRow)} style={S.menuItem}>Replace file</button>
-                <div style={{ height: '1px', background: '#EEF2F7', margin: '4px 6px' }} />
-                <button role="menuitem" className="ml-item" onClick={() => askDelete(menuRow)} style={{ ...S.menuItem, color: '#B91C1C' }}>Delete</button>
-              </>
-            ) : (
-              <>
-                <button className="ml-item" onClick={() => setMenu({ ...menu, mode: 'main' })} style={{ ...S.menuItem, justifyContent: 'flex-start', gap: '6px', height: '38px', padding: '0 8px', fontSize: '14px', fontWeight: 600, color: '#475569' }}><IconChevL /> Move to</button>
-                <div style={{ height: '1px', background: '#EEF2F7', margin: '2px 6px 4px' }} />
-                {moveOptions([menuRow.id]).map(o => (
-                  <button key={o.skill} role="menuitem" className="ml-item" disabled={o.current} onClick={() => moveFiles([menuRow.id], o.skill)} style={{ ...S.menuItem, justifyContent: 'flex-start', gap: '10px', height: '38px', color: o.current ? '#94A3B8' : '#0F172A', cursor: o.current ? 'default' : 'pointer' }}>
-                    <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: SKILL_DOT[o.skill], flexShrink: 0 }} />
-                    <span style={{ flex: 1 }}>{o.skill}</span>
-                    {o.current && <span style={{ fontSize: '12px', color: '#64748B' }}>Now here</span>}
-                  </button>
-                ))}
-              </>
-            )}
+      {/* Everything drawn on top of the page goes straight into the page body,
+          so no layout around My Library (overflow, transforms) can hide or shift it */}
+      {createPortal(
+        <div className="ml-root" style={{ fontFamily: font, color: '#0F172A' }}>
+        {/* Message (above the selection bar when it shows) */}
+        {toast && (
+          <div role="status" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: selCount > 0 ? '100px' : '24px', zIndex: 9999, width: 'max-content', maxWidth: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', background: toast.type === 'success' ? '#0F172A' : '#7F1D1D', color: '#fff', borderRadius: '16px', padding: '10px 10px 10px 20px', boxShadow: '0 16px 36px -14px rgba(15,23,42,0.6)' }}>
+            {toast.type === 'success' ? <IconCheck /> : <IconAlert />}
+            <span style={{ fontSize: '15px', fontWeight: 500, marginRight: '8px' }}>{toast.text}</span>
+            {toast.actions?.map(a => (
+              <button key={a.label} className={a.primary ? '' : 'ml-bar'} onClick={a.run} style={a.primary ? { ...S.barBtn, border: 'none', background: '#fff', color: '#0F172A', fontWeight: 600 } : S.barBtn}>{a.label}</button>
+            ))}
+            <button onClick={() => setToast(null)} aria-label="Close message" style={S.iconBtn}><IconClose s={16} c="#CBD5E1" /></button>
           </div>
-        </>
-      )}
+        )}
 
-      {/* Preview drawer */}
-      {preview && (
-        <div onClick={() => setPreview(null)} style={{ position: 'fixed', inset: 0, zIndex: 9985, background: 'rgba(15,23,42,0.32)' }}>
-          <aside aria-label="File preview" onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 'min(560px, 100%)', boxSizing: 'border-box', background: '#fff', boxShadow: '-24px 0 48px -24px rgba(15,23,42,0.4)', padding: '24px 28px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
-              <div style={{ minWidth: 0 }}>
-                <h3 style={{ margin: 0, fontSize: '22px', fontWeight: 600, letterSpacing: '-0.3px' }}>{preview.title}</h3>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', fontSize: '14px', color: '#64748B' }}>
-                  {preview.skill && <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: SKILL_DOT[preview.skill] || '#94A3B8' }} />}
-                  {[preview.skill, matOne(preview.type), preview.level, unitLabel(preview.unit)].filter(Boolean).join(' · ') || 'No details yet'}
-                </div>
-              </div>
-              <button onClick={() => setPreview(null)} aria-label="Close preview" style={{ ...S.iconBtn, flexShrink: 0, border: '1px solid #E2E8F0' }}><IconClose /></button>
-            </div>
-
-            <div style={{ background: '#F1F5F9', borderRadius: '16px', padding: canPreview(preview) ? '12px' : '40px 16px', textAlign: 'center' }}>
-              {!canPreview(preview) ? (
-                <div style={{ fontSize: '15px', color: '#475569', lineHeight: 1.5 }}>No preview for {extOf(preview.file_name)} files.<br />Download it to open it.</div>
-              ) : !previewUrl ? (
-                <div style={{ padding: '60px 0', color: '#64748B' }}>Loading preview...</div>
-              ) : isImage(preview) ? (
-                <img src={previewUrl} alt={preview.title} style={{ maxWidth: '100%', maxHeight: '520px', borderRadius: '8px' }} />
+        {/* Row menu */}
+        {menu && menuRow && (
+          <>
+            <div onClick={() => setMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 9980 }} />
+            <div ref={menuRef} role="menu" aria-label={`Actions for ${menuRow.title}`} style={{ position: 'fixed', top: menu.top, right: menu.right, zIndex: 9981, width: '216px', padding: '6px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 16px 36px -12px rgba(15,23,42,0.28)' }}>
+              {menu.mode === 'main' ? (
+                <>
+                  <button role="menuitem" className="ml-item" onClick={() => openPreview(menuRow)} style={S.menuItem}>Preview</button>
+                  <button role="menuitem" className="ml-item" onClick={() => openEdit(menuRow)} style={S.menuItem}>Edit details</button>
+                  <button role="menuitem" className="ml-item" onClick={() => setMenu({ ...menu, mode: 'move' })} style={S.menuItem}>Move to skill <IconChevR /></button>
+                  <button role="menuitem" className="ml-item" onClick={() => startReplace(menuRow)} style={S.menuItem}>Replace file</button>
+                  <div style={{ height: '1px', background: '#EEF2F7', margin: '4px 6px' }} />
+                  <button role="menuitem" className="ml-item" onClick={() => askDelete(menuRow)} style={{ ...S.menuItem, color: '#B91C1C' }}>Delete</button>
+                </>
               ) : (
                 <>
-                  <iframe src={previewUrl} title={`Preview of ${preview.title}`} style={{ width: '100%', height: '520px', border: 'none', borderRadius: '8px', background: '#fff' }} />
-                  <a href={previewUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: '10px', fontSize: '14px', fontWeight: 600, color: '#4F46E5' }}>Open full size</a>
+                  <button className="ml-item" onClick={() => setMenu({ ...menu, mode: 'main' })} style={{ ...S.menuItem, justifyContent: 'flex-start', gap: '6px', height: '38px', padding: '0 8px', fontSize: '14px', fontWeight: 600, color: '#475569' }}><IconChevL /> Move to</button>
+                  <div style={{ height: '1px', background: '#EEF2F7', margin: '2px 6px 4px' }} />
+                  {moveOptions([menuRow.id]).map(o => (
+                    <button key={o.skill} role="menuitem" className="ml-item" disabled={o.current} onClick={() => moveFiles([menuRow.id], o.skill)} style={{ ...S.menuItem, justifyContent: 'flex-start', gap: '10px', height: '38px', color: o.current ? '#94A3B8' : '#0F172A', cursor: o.current ? 'default' : 'pointer' }}>
+                      <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: SKILL_DOT[o.skill], flexShrink: 0 }} />
+                      <span style={{ flex: 1 }}>{o.skill}</span>
+                      {o.current && <span style={{ fontSize: '12px', color: '#64748B' }}>Now here</span>}
+                    </button>
+                  ))}
                 </>
               )}
             </div>
+          </>
+        )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '130px minmax(0, 1fr)', rowGap: '10px', columnGap: '12px', fontSize: '15px' }}>
-              <span style={{ color: '#64748B' }}>File</span><span style={{ overflowWrap: 'anywhere' }}>{preview.file_name || '—'}</span>
-              <span style={{ color: '#64748B' }}>Size</span><span>{fmtSize(preview.file_size)}</span>
-              <span style={{ color: '#64748B' }}>Added</span><span>{fmtDate(preview.created_at)}</span>
-              <span style={{ color: '#64748B' }}>Last used</span><span>{preview.last_downloaded_at ? fmtDate(preview.last_downloaded_at) : 'Not yet'}</span>
-              <span style={{ color: '#64748B' }}>Tags</span>
-              <span style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {(preview.tags || []).length ? (preview.tags || []).map(t => <span key={t} style={{ background: '#F1F5F9', color: '#334155', borderRadius: '9999px', padding: '2px 10px', fontSize: '13px', fontWeight: 500 }}>{t}</span>) : <span style={{ color: '#94A3B8' }}>None</span>}
-              </span>
-            </div>
+        {/* Preview drawer */}
+        {preview && (
+          <div onClick={() => setPreview(null)} style={{ position: 'fixed', inset: 0, zIndex: 9985, background: 'rgba(15,23,42,0.32)' }}>
+            <aside aria-label="File preview" onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 'min(560px, 100%)', boxSizing: 'border-box', background: '#fff', boxShadow: '-24px 0 48px -24px rgba(15,23,42,0.4)', padding: '24px 28px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: 0, fontSize: '22px', fontWeight: 600, letterSpacing: '-0.3px' }}>{preview.title}</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', fontSize: '14px', color: '#64748B' }}>
+                    {preview.skill && <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: SKILL_DOT[preview.skill] || '#94A3B8' }} />}
+                    {[preview.skill, matOne(preview.type), preview.level, unitLabel(preview.unit)].filter(Boolean).join(' · ') || 'No details yet'}
+                  </div>
+                </div>
+                <button onClick={() => setPreview(null)} aria-label="Close preview" style={{ ...S.iconBtn, flexShrink: 0, border: '1px solid #E2E8F0' }}><IconClose /></button>
+              </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-              <button onClick={() => handleDownload(preview)} style={S.primary}><IconDownload c="#fff" /> Download</button>
-              <button onClick={() => openShare(preview)} style={S.secondary}><IconQr /> Share</button>
-              <button onClick={() => { setStar([preview.id], !preview.starred); setPreview({ ...preview, starred: !preview.starred }); }} aria-pressed={!!preview.starred} style={S.secondary}><IconStar on={!!preview.starred} small /> {preview.starred ? 'Starred' : 'Star'}</button>
-              <button onClick={() => openEdit(preview)} style={S.secondary}>Edit details</button>
-              <button onClick={() => startReplace(preview)} style={S.secondary}>Replace file</button>
-            </div>
-            <div style={{ marginTop: 'auto', paddingTop: '14px', borderTop: '1px solid #EEF2F7' }}>
-              <button onClick={() => askDelete(preview)} style={{ height: '40px', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#B91C1C', cursor: 'pointer' }}>Delete this file</button>
-            </div>
-          </aside>
-        </div>
-      )}
+              <div style={{ background: '#F1F5F9', borderRadius: '16px', padding: canPreview(preview) ? '12px' : '40px 16px', textAlign: 'center' }}>
+                {!canPreview(preview) ? (
+                  <div style={{ fontSize: '15px', color: '#475569', lineHeight: 1.5 }}>No preview for {extOf(preview.file_name)} files.<br />Download it to open it.</div>
+                ) : !previewUrl ? (
+                  <div style={{ padding: '60px 0', color: '#64748B' }}>Loading preview...</div>
+                ) : isImage(preview) ? (
+                  <img src={previewUrl} alt={preview.title} style={{ maxWidth: '100%', maxHeight: '520px', borderRadius: '8px' }} />
+                ) : (
+                  <>
+                    <iframe src={previewUrl} title={`Preview of ${preview.title}`} style={{ width: '100%', height: '520px', border: 'none', borderRadius: '8px', background: '#fff' }} />
+                    <a href={previewUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: '10px', fontSize: '14px', fontWeight: 600, color: '#4F46E5' }}>Open full size</a>
+                  </>
+                )}
+              </div>
 
-      {/* Upload dialog */}
-      {uploadOpen && (
-        <div style={S.overlay}>
-          <div role="dialog" aria-modal="true" aria-label="Upload files" style={{ ...S.dialog, maxWidth: '780px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h2 style={S.h2}>Upload files</h2>
-              <button onClick={() => !progress && setUploadOpen(false)} aria-label="Close" style={{ ...S.iconBtn, border: '1px solid #E2E8F0' }}><IconClose /></button>
-            </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '130px minmax(0, 1fr)', rowGap: '10px', columnGap: '12px', fontSize: '15px' }}>
+                <span style={{ color: '#64748B' }}>File</span><span style={{ overflowWrap: 'anywhere' }}>{preview.file_name || '—'}</span>
+                <span style={{ color: '#64748B' }}>Size</span><span>{fmtSize(preview.file_size)}</span>
+                <span style={{ color: '#64748B' }}>Added</span><span>{fmtDate(preview.created_at)}</span>
+                <span style={{ color: '#64748B' }}>Last used</span><span>{preview.last_downloaded_at ? fmtDate(preview.last_downloaded_at) : 'Not yet'}</span>
+                <span style={{ color: '#64748B' }}>Tags</span>
+                <span style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {(preview.tags || []).length ? (preview.tags || []).map(t => <span key={t} style={{ background: '#F1F5F9', color: '#334155', borderRadius: '9999px', padding: '2px 10px', fontSize: '13px', fontWeight: 500 }}>{t}</span>) : <span style={{ color: '#94A3B8' }}>None</span>}
+                </span>
+              </div>
 
-            <div
-              onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files?.length) addPending(e.dataTransfer.files); }}
-              style={{ border: `2px dashed ${dragOver ? '#4F46E5' : '#C7D2FE'}`, borderRadius: '16px', background: dragOver ? '#EEF2FF' : '#F8FAFF', padding: '22px', textAlign: 'center' }}>
-              <div style={{ fontSize: '16px', fontWeight: 600 }}>Drag files here, or <button onClick={() => fileInputRef.current?.click()} style={{ padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '16px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer', textDecoration: 'underline' }}>choose files</button></div>
-              <div style={{ marginTop: '4px', fontSize: '14px', color: '#64748B' }}>Several at once is fine · up to {MAX_MB} MB each</div>
-            </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                <button onClick={() => handleDownload(preview)} style={S.primary}><IconDownload c="#fff" /> Download</button>
+                <button onClick={() => openShare(preview)} style={S.secondary}><IconQr /> Share</button>
+                <button onClick={() => { setStar([preview.id], !preview.starred); setPreview({ ...preview, starred: !preview.starred }); }} aria-pressed={!!preview.starred} style={S.secondary}><IconStar on={!!preview.starred} small /> {preview.starred ? 'Starred' : 'Star'}</button>
+                <button onClick={() => openEdit(preview)} style={S.secondary}>Edit details</button>
+                <button onClick={() => startReplace(preview)} style={S.secondary}>Replace file</button>
+              </div>
+              <div style={{ marginTop: 'auto', paddingTop: '14px', borderTop: '1px solid #EEF2F7' }}>
+                <button onClick={() => askDelete(preview)} style={{ height: '40px', padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '15px', fontWeight: 600, color: '#B91C1C', cursor: 'pointer' }}>Delete this file</button>
+              </div>
+            </aside>
+          </div>
+        )}
 
-            {pending.length > 0 && (
-              <div>
-                <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '8px' }}>{plural(pending.length, 'file')} ready · {fmtSize(pendingBytes)}</div>
-                <div style={{ border: '1px solid #E2E8F0', borderRadius: '14px', maxHeight: '320px', overflowY: 'auto' }}>
-                  {pending.map((p, i) => (
-                    <div key={p.key} style={{ padding: '10px 12px', borderBottom: i === pending.length - 1 ? 'none' : '1px solid #EEF2F7' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <span style={{ width: '36px', height: '36px', flexShrink: 0, borderRadius: '9px', background: '#F1F5F9', color: '#475569', fontSize: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{extOf(p.file.name)}</span>
-                        <label style={{ flex: 1, minWidth: 0 }}>
-                          <span style={S.srOnly}>Title for {p.file.name}</span>
-                          <input value={p.title} onChange={e => setPending(prev => prev.map(x => x.key === p.key ? { ...x, title: e.target.value } : x))}
-                            style={{ width: '100%', boxSizing: 'border-box', height: '38px', padding: '0 10px', border: '1px solid #E2E8F0', borderRadius: '9px', fontFamily: 'inherit', fontSize: '15px', color: '#0F172A' }} />
-                        </label>
-                        <span style={{ fontSize: '14px', color: '#64748B', whiteSpace: 'nowrap' }}>{fmtSize(p.file.size)}</span>
-                        <button onClick={() => setPending(prev => prev.filter(x => x.key !== p.key))} disabled={!!progress} aria-label={`Remove ${p.file.name}`} style={{ ...S.iconBtn, width: '36px', height: '36px' }}><IconClose s={16} c="#64748B" /></button>
-                      </div>
-                      {p.dup && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', margin: '10px 0 0 48px', padding: '10px 12px', background: '#FFFBEB', borderRadius: '10px', fontSize: '14px', color: '#92400E' }}>
-                          <span style={{ flex: '1 1 260px' }}>You already have a file with this name.</span>
-                          <button onClick={() => setPending(prev => prev.filter(x => x.key !== p.key))} style={{ height: '34px', padding: '0 12px', border: '1px solid #FDE68A', borderRadius: '9px', background: '#fff', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#92400E', cursor: 'pointer' }}>Skip it</button>
-                          <button onClick={() => setPending(prev => prev.map(x => x.key === p.key ? { ...x, dup: false } : x))} style={{ height: '34px', padding: '0 12px', border: '1px solid #FDE68A', borderRadius: '9px', background: '#fff', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#92400E', cursor: 'pointer' }}>Upload anyway</button>
+        {/* Upload dialog */}
+        {uploadOpen && (
+          <div style={S.overlay} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files?.length && !progress) addPending(e.dataTransfer.files); }}>
+            <div role="dialog" aria-modal="true" aria-label="Upload files" style={{ ...S.dialog, maxWidth: '780px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <h2 style={S.h2}>Upload files</h2>
+                <button onClick={() => !progress && setUploadOpen(false)} aria-label="Close" style={{ ...S.iconBtn, border: '1px solid #E2E8F0' }}><IconClose /></button>
+              </div>
+
+              <div
+                onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={e => { e.preventDefault(); e.stopPropagation(); setDragOver(false); if (e.dataTransfer.files?.length && !progress) addPending(e.dataTransfer.files); }}
+                style={{ border: `2px dashed ${dragOver ? '#4F46E5' : '#C7D2FE'}`, borderRadius: '16px', background: dragOver ? '#EEF2FF' : '#F8FAFF', padding: '22px', textAlign: 'center' }}>
+                <div style={{ fontSize: '16px', fontWeight: 600 }}>Drag files here, or <button onClick={() => fileInputRef.current?.click()} style={{ padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '16px', fontWeight: 600, color: '#4F46E5', cursor: 'pointer', textDecoration: 'underline' }}>choose files</button></div>
+                <div style={{ marginTop: '4px', fontSize: '14px', color: '#64748B' }}>Several at once is fine · up to {MAX_MB} MB each</div>
+              </div>
+
+              {pending.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '8px' }}>{plural(pending.length, 'file')} ready · {fmtSize(pendingBytes)}</div>
+                  <div style={{ border: '1px solid #E2E8F0', borderRadius: '14px', maxHeight: '320px', overflowY: 'auto' }}>
+                    {pending.map((p, i) => (
+                      <div key={p.key} style={{ padding: '10px 12px', borderBottom: i === pending.length - 1 ? 'none' : '1px solid #EEF2F7' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <span style={{ width: '36px', height: '36px', flexShrink: 0, borderRadius: '9px', background: '#F1F5F9', color: '#475569', fontSize: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{extOf(p.file.name)}</span>
+                          <label style={{ flex: 1, minWidth: 0 }}>
+                            <span style={S.srOnly}>Title for {p.file.name}</span>
+                            <input value={p.title} onChange={e => setPending(prev => prev.map(x => x.key === p.key ? { ...x, title: e.target.value } : x))}
+                              style={{ width: '100%', boxSizing: 'border-box', height: '38px', padding: '0 10px', border: '1px solid #E2E8F0', borderRadius: '9px', fontFamily: 'inherit', fontSize: '15px', color: '#0F172A' }} />
+                          </label>
+                          <span style={{ fontSize: '14px', color: '#64748B', whiteSpace: 'nowrap' }}>{fmtSize(p.file.size)}</span>
+                          <button onClick={() => setPending(prev => prev.filter(x => x.key !== p.key))} disabled={!!progress} aria-label={`Remove ${p.file.name}`} style={{ ...S.iconBtn, width: '36px', height: '36px' }}><IconClose s={16} c="#64748B" /></button>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        {p.dup && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', margin: '10px 0 0 48px', padding: '10px 12px', background: '#FFFBEB', borderRadius: '10px', fontSize: '14px', color: '#92400E' }}>
+                            <span style={{ flex: '1 1 260px' }}>You already have a file with this name.</span>
+                            <button onClick={() => setPending(prev => prev.filter(x => x.key !== p.key))} style={{ height: '34px', padding: '0 12px', border: '1px solid #FDE68A', borderRadius: '9px', background: '#fff', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#92400E', cursor: 'pointer' }}>Skip it</button>
+                            <button onClick={() => setPending(prev => prev.map(x => x.key === p.key ? { ...x, dup: false } : x))} style={{ height: '34px', padding: '0 12px', border: '1px solid #FDE68A', borderRadius: '9px', background: '#fff', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, color: '#92400E', cursor: 'pointer' }}>Upload anyway</button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '8px' }}>Details for {pending.length > 1 ? `all ${pending.length} files` : 'this file'}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                  <label style={S.label}>Skill
+                    <select value={uSkill} onChange={e => setUSkill(e.target.value)} style={S.field}>
+                      <option value="">Choose later</option>
+                      {SKILLS.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </label>
+                  <label style={S.label}>Material
+                    <select value={uType} onChange={e => setUType(e.target.value)} style={S.field}>
+                      <option value="">Choose later</option>
+                      {MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}</option>)}
+                    </select>
+                  </label>
+                  <label style={S.label}>Level <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+                    <select value={uLevel} onChange={e => setULevel(e.target.value)} style={S.field}>
+                      <option value="">Any level</option>
+                      {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                  </label>
+                  <label style={S.label}>Unit <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+                    <input value={uUnit} onChange={e => setUUnit(e.target.value)} placeholder="e.g. Unit 6" style={S.field} />
+                  </label>
+                </div>
+                <label style={{ ...S.label, marginTop: '10px' }}>Tags <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+                  <input value={uTags} onChange={e => setUTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
+                </label>
+              </div>
+
+              {overQuota && <div style={{ padding: '10px 12px', background: '#FEF2F2', borderRadius: '10px', fontSize: '14px', color: '#991B1B' }}>These files would go over your {QUOTA_LABEL} of storage. Remove some files first.</div>}
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                <span style={{ fontSize: '14px', color: '#64748B' }}>{progress ? `Uploading ${progress.done + (progress.done < progress.total ? 1 : 0)} of ${progress.total}…` : "You can change any file's details later."}</span>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button onClick={() => setUploadOpen(false)} disabled={!!progress} style={S.secondary}>Cancel</button>
+                  <button onClick={handleUpload} disabled={!pending.length || !!progress || overQuota} style={{ ...S.primary, opacity: !pending.length || progress || overQuota ? 0.55 : 1, cursor: !pending.length || progress || overQuota ? 'default' : 'pointer' }}>
+                    {progress ? 'Uploading…' : pending.length > 1 ? `Upload ${pending.length} files` : 'Upload file'}
+                  </button>
                 </div>
               </div>
-            )}
+            </div>
+          </div>
+        )}
 
-            <div>
-              <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '8px' }}>Details for {pending.length > 1 ? `all ${pending.length} files` : 'this file'}</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+        {/* Edit details (one file) */}
+        {editRow && (
+          <div style={S.overlay}>
+            <div role="dialog" aria-modal="true" aria-label="Edit details" style={{ ...S.dialog, maxWidth: '520px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <h2 style={S.h2}>Edit details</h2>
+                <button onClick={() => setEditRow(null)} aria-label="Close" style={{ ...S.iconBtn, border: '1px solid #E2E8F0' }}><IconClose /></button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#F8FAFC', borderRadius: '12px', padding: '12px 14px', border: '1px solid #E2E8F0' }}>
+                <span style={{ width: '36px', height: '36px', flexShrink: 0, borderRadius: '9px', background: '#fff', border: '1px solid #E2E8F0', color: '#475569', fontSize: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{extOf(editRow.file_name)}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '14px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{editRow.file_name || '—'}</div>
+                  <div style={{ fontSize: '13px', color: '#64748B' }}>{fmtSize(editRow.file_size)}</div>
+                </div>
+              </div>
+              <label style={S.label}>Title
+                <input value={fTitle} onChange={e => setFTitle(e.target.value)} style={S.field} />
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
                 <label style={S.label}>Skill
-                  <select value={uSkill} onChange={e => setUSkill(e.target.value)} style={S.field}>
-                    <option value="">Choose later</option>
-                    {SKILLS.map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </label>
-                <label style={S.label}>Material
-                  <select value={uType} onChange={e => setUType(e.target.value)} style={S.field}>
-                    <option value="">Choose later</option>
-                    {MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}</option>)}
-                  </select>
+                  <select value={fSkill} onChange={e => setFSkill(e.target.value)} style={S.field}><option value="">—</option>{SKILLS.map(s => <option key={s} value={s}>{s}</option>)}</select>
                 </label>
                 <label style={S.label}>Level <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
-                  <select value={uLevel} onChange={e => setULevel(e.target.value)} style={S.field}>
-                    <option value="">Any level</option>
-                    {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
-                  </select>
+                  <select value={fLevel} onChange={e => setFLevel(e.target.value)} style={S.field}><option value="">Any level</option>{LEVELS.map(l => <option key={l} value={l}>{l}</option>)}</select>
+                </label>
+                <label style={S.label}>Material
+                  <select value={fType} onChange={e => setFType(e.target.value)} style={S.field}><option value="">—</option>{MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}</option>)}</select>
                 </label>
                 <label style={S.label}>Unit <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
-                  <input value={uUnit} onChange={e => setUUnit(e.target.value)} placeholder="e.g. Unit 6" style={S.field} />
+                  <input value={fUnit} onChange={e => setFUnit(e.target.value)} placeholder="e.g. Unit 6" style={S.field} />
                 </label>
               </div>
-              <label style={{ ...S.label, marginTop: '10px' }}>Tags <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
-                <input value={uTags} onChange={e => setUTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
+              <label style={S.label}>Tags <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
+                <input value={fTags} onChange={e => setFTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
               </label>
-            </div>
-
-            {overQuota && <div style={{ padding: '10px 12px', background: '#FEF2F2', borderRadius: '10px', fontSize: '14px', color: '#991B1B' }}>These files would go over your {QUOTA_LABEL} of storage. Remove some files first.</div>}
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
-              <span style={{ fontSize: '14px', color: '#64748B' }}>{progress ? `Uploading ${progress.done + (progress.done < progress.total ? 1 : 0)} of ${progress.total}…` : "You can change any file's details later."}</span>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button onClick={() => setUploadOpen(false)} disabled={!!progress} style={S.secondary}>Cancel</button>
-                <button onClick={handleUpload} disabled={!pending.length || !!progress || overQuota} style={{ ...S.primary, opacity: !pending.length || progress || overQuota ? 0.55 : 1, cursor: !pending.length || progress || overQuota ? 'default' : 'pointer' }}>
-                  {progress ? 'Uploading…' : pending.length > 1 ? `Upload ${pending.length} files` : 'Upload file'}
-                </button>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button onClick={() => setEditRow(null)} style={S.secondary}>Cancel</button>
+                <button onClick={saveEdit} disabled={isSaving} style={{ ...S.primary, opacity: isSaving ? 0.6 : 1 }}>{isSaving ? 'Saving…' : 'Save changes'}</button>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Edit details (one file) */}
-      {editRow && (
-        <div style={S.overlay}>
-          <div role="dialog" aria-modal="true" aria-label="Edit details" style={{ ...S.dialog, maxWidth: '520px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h2 style={S.h2}>Edit details</h2>
-              <button onClick={() => setEditRow(null)} aria-label="Close" style={{ ...S.iconBtn, border: '1px solid #E2E8F0' }}><IconClose /></button>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#F8FAFC', borderRadius: '12px', padding: '12px 14px', border: '1px solid #E2E8F0' }}>
-              <span style={{ width: '36px', height: '36px', flexShrink: 0, borderRadius: '9px', background: '#fff', border: '1px solid #E2E8F0', color: '#475569', fontSize: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{extOf(editRow.file_name)}</span>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '14px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{editRow.file_name || '—'}</div>
-                <div style={{ fontSize: '13px', color: '#64748B' }}>{fmtSize(editRow.file_size)}</div>
+        {/* Edit details (several files) */}
+        {bulkOpen && selCount > 0 && (
+          <div style={S.overlay}>
+            <div role="dialog" aria-modal="true" aria-label={`Edit details of ${selCount} files`} style={{ ...S.dialog, maxWidth: '600px' }}>
+              <div>
+                <h2 style={S.h2}>Edit details of {plural(selCount, 'file')}</h2>
+                <p style={{ margin: '6px 0 0', fontSize: '15px', color: '#64748B', lineHeight: 1.5 }}>Only what you change is saved. Everything else stays as it is in each file.</p>
               </div>
-            </div>
-            <label style={S.label}>Title
-              <input value={fTitle} onChange={e => setFTitle(e.target.value)} style={S.field} />
-            </label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
-              <label style={S.label}>Skill
-                <select value={fSkill} onChange={e => setFSkill(e.target.value)} style={S.field}><option value="">—</option>{SKILLS.map(s => <option key={s} value={s}>{s}</option>)}</select>
-              </label>
-              <label style={S.label}>Level <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
-                <select value={fLevel} onChange={e => setFLevel(e.target.value)} style={S.field}><option value="">Any level</option>{LEVELS.map(l => <option key={l} value={l}>{l}</option>)}</select>
-              </label>
-              <label style={S.label}>Material
-                <select value={fType} onChange={e => setFType(e.target.value)} style={S.field}><option value="">—</option>{MATERIALS.map(m => <option key={m.key} value={m.key}>{m.one}</option>)}</select>
-              </label>
-              <label style={S.label}>Unit <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
-                <input value={fUnit} onChange={e => setFUnit(e.target.value)} placeholder="e.g. Unit 6" style={S.field} />
-              </label>
-            </div>
-            <label style={S.label}>Tags <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
-              <input value={fTags} onChange={e => setFTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
-            </label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setEditRow(null)} style={S.secondary}>Cancel</button>
-              <button onClick={saveEdit} disabled={isSaving} style={{ ...S.primary, opacity: isSaving ? 0.6 : 1 }}>{isSaving ? 'Saving…' : 'Save changes'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Edit details (several files) */}
-      {bulkOpen && selCount > 0 && (
-        <div style={S.overlay}>
-          <div role="dialog" aria-modal="true" aria-label={`Edit details of ${selCount} files`} style={{ ...S.dialog, maxWidth: '600px' }}>
-            <div>
-              <h2 style={S.h2}>Edit details of {plural(selCount, 'file')}</h2>
-              <p style={{ margin: '6px 0 0', fontSize: '15px', color: '#64748B', lineHeight: 1.5 }}>Only what you change is saved. Everything else stays as it is in each file.</p>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '96px', overflowY: 'auto' }}>
-              {visibleSelected.map(f => <span key={f.id} style={{ background: '#F1F5F9', color: '#334155', borderRadius: '9999px', padding: '4px 12px', fontSize: '14px' }}>{f.title}</span>)}
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
-              {([
-                ['Skill', bSkill, setBSkill, SKILLS.map(s => [s, s])],
-                ['Level', bLevel, setBLevel, LEVELS.map(l => [l, l])],
-                ['Material', bType, setBType, MATERIALS.map(m => [m.key, m.one])],
-              ] as [string, string, (v: string) => void, string[][]][]).map(([label, value, setter, opts]) => (
-                <label key={label} style={S.label}>{label}
-                  <select value={value} onChange={e => setter(e.target.value)} style={{ ...S.field, color: value ? '#0F172A' : '#64748B', border: value ? '2px solid #4F46E5' : S.field.border }}>
-                    <option value="">Keep as it is</option>
-                    {opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-                  </select>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '96px', overflowY: 'auto' }}>
+                {visibleSelected.map(f => <span key={f.id} style={{ background: '#F1F5F9', color: '#334155', borderRadius: '9999px', padding: '4px 12px', fontSize: '14px' }}>{f.title}</span>)}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+                {([
+                  ['Skill', bSkill, setBSkill, SKILLS.map(s => [s, s])],
+                  ['Level', bLevel, setBLevel, LEVELS.map(l => [l, l])],
+                  ['Material', bType, setBType, MATERIALS.map(m => [m.key, m.one])],
+                ] as [string, string, (v: string) => void, string[][]][]).map(([label, value, setter, opts]) => (
+                  <label key={label} style={S.label}>{label}
+                    <select value={value} onChange={e => setter(e.target.value)} style={{ ...S.field, color: value ? '#0F172A' : '#64748B', border: value ? '2px solid #4F46E5' : S.field.border }}>
+                      <option value="">Keep as it is</option>
+                      {opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                    </select>
+                  </label>
+                ))}
+                <label style={S.label}>Unit
+                  <input value={bUnit} onChange={e => setBUnit(e.target.value)} placeholder="Keep as it is" style={{ ...S.field, border: bUnit.trim() ? '2px solid #4F46E5' : S.field.border }} />
                 </label>
-              ))}
-              <label style={S.label}>Unit
-                <input value={bUnit} onChange={e => setBUnit(e.target.value)} placeholder="Keep as it is" style={{ ...S.field, border: bUnit.trim() ? '2px solid #4F46E5' : S.field.border }} />
-              </label>
-            </div>
-            <label style={S.label}>Add tags
-              <input value={bTags} onChange={e => setBTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
-            </label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setBulkOpen(false)} style={S.secondary}>Cancel</button>
-              <button onClick={saveBulk} disabled={isSaving} style={{ ...S.primary, opacity: isSaving ? 0.6 : 1 }}>{isSaving ? 'Saving…' : 'Save changes'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Share: QR code + link */}
-      {share && !qrFull && (
-        <div style={S.overlay}>
-          <div role="dialog" aria-modal="true" aria-label="Share with students" style={{ ...S.dialog, maxWidth: '480px', alignItems: 'center', textAlign: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%', textAlign: 'left', gap: '12px' }}>
-              <div style={{ minWidth: 0 }}>
-                <h2 style={S.h2}>Share with students</h2>
-                <div style={{ marginTop: '4px', fontSize: '15px', color: '#64748B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{share.row.title}</div>
               </div>
-              <button onClick={() => setShare(null)} aria-label="Close" style={{ ...S.iconBtn, flexShrink: 0, border: '1px solid #E2E8F0' }}><IconClose /></button>
-            </div>
-            <div style={{ padding: '16px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '16px' }}>
-              <QRCodeSVG value={share.url} size={280} level="L" marginSize={2} title={`QR code to open ${share.row.title}`} />
-            </div>
-            <p style={{ margin: 0, fontSize: '15px', color: '#475569', lineHeight: 1.5 }}>
-              Students scan this with their phone camera, then tap the link, and the file opens. It works until <strong>{fmtDate(share.until)}</strong>. Anyone with the code or link can open it, so share it only with your class.
-            </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px' }}>
-              <button onClick={openQrFull} style={S.primary}>Show full screen</button>
-              <button onClick={copyShare} style={S.secondary}>{copied ? 'Link copied' : 'Copy link'}</button>
+              <label style={S.label}>Add tags
+                <input value={bTags} onChange={e => setBTags(e.target.value)} placeholder="Separate tags with commas" style={S.field} />
+              </label>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button onClick={() => setBulkOpen(false)} style={S.secondary}>Cancel</button>
+                <button onClick={saveBulk} disabled={isSaving} style={{ ...S.primary, opacity: isSaving ? 0.6 : 1 }}>{isSaving ? 'Saving…' : 'Save changes'}</button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Full-screen QR for the projector */}
-      {share && qrFull && (
-        <div ref={qrFullRef} role="dialog" aria-modal="true" aria-label="QR code, full screen" onClick={closeQrFull}
-          style={{ position: 'fixed', inset: 0, zIndex: 9996, background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3vh', padding: '4vh', boxSizing: 'border-box', cursor: 'pointer' }}>
-          <div style={{ fontSize: 'clamp(22px, 4vh, 44px)', fontWeight: 600, color: '#0F172A', textAlign: 'center', maxWidth: '90vw' }}>{share.row.title}</div>
-          <QRCodeSVG value={share.url} size={512} level="L" marginSize={2} style={{ width: 'min(70vh, 85vw)', height: 'min(70vh, 85vw)' }} title={`QR code to open ${share.row.title}`} />
-          <div style={{ fontSize: 'clamp(16px, 2.4vh, 26px)', color: '#475569', textAlign: 'center' }}>Open your phone camera, point it here, and tap the link</div>
-          <button onClick={closeQrFull} style={{ ...S.secondary, position: 'absolute', top: '20px', right: '20px' }}>Close</button>
-        </div>
-      )}
-
-      {/* Confirm (delete, replace) */}
-      {confirm && (
-        <div style={{ ...S.overlay, zIndex: 9995, alignItems: 'center' }}>
-          <div role="alertdialog" aria-modal="true" aria-label={confirm.title} style={{ ...S.dialog, maxWidth: '420px', textAlign: 'center' }}>
-            <h2 style={{ ...S.h2, fontSize: '21px' }}>{confirm.title}</h2>
-            <p style={{ margin: 0, color: '#475569', lineHeight: 1.5 }}>{confirm.body}</p>
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <button onClick={() => setConfirm(null)} style={{ ...S.secondary, flex: 1, justifyContent: 'center' }}>Cancel</button>
-              <button onClick={confirm.onConfirm} style={{ ...(confirm.danger ? S.danger : S.primary), flex: 1, justifyContent: 'center' }}>{confirm.confirmLabel}</button>
+        {/* Share: QR code + link */}
+        {share && !qrFull && (
+          <div style={S.overlay}>
+            <div role="dialog" aria-modal="true" aria-label="Share with students" style={{ ...S.dialog, maxWidth: '480px', alignItems: 'center', textAlign: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%', textAlign: 'left', gap: '12px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <h2 style={S.h2}>Share with students</h2>
+                  <div style={{ marginTop: '4px', fontSize: '15px', color: '#64748B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{share.row.title}</div>
+                </div>
+                <button onClick={() => setShare(null)} aria-label="Close" style={{ ...S.iconBtn, flexShrink: 0, border: '1px solid #E2E8F0' }}><IconClose /></button>
+              </div>
+              <div style={{ padding: '16px', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '16px' }}>
+                <QRCodeSVG value={share.url} size={280} level="L" marginSize={2} title={`QR code to open ${share.row.title}`} />
+              </div>
+              <p style={{ margin: 0, fontSize: '15px', color: '#475569', lineHeight: 1.5 }}>
+                Students scan this with their phone camera, then tap the link, and the file opens. It works until <strong>{fmtDate(share.until)}</strong>. Anyone with the code or link can open it, so share it only with your class.
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px' }}>
+                <button onClick={openQrFull} style={S.primary}>Show full screen</button>
+                <button onClick={copyShare} style={S.secondary}>{copied ? 'Link copied' : 'Copy link'}</button>
+              </div>
             </div>
           </div>
-        </div>
+        )}
+
+        {/* Full-screen QR for the projector */}
+        {share && qrFull && (
+          <div ref={qrFullRef} role="dialog" aria-modal="true" aria-label="QR code, full screen" onClick={closeQrFull}
+            style={{ position: 'fixed', inset: 0, zIndex: 9996, background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3vh', padding: '4vh', boxSizing: 'border-box', cursor: 'pointer' }}>
+            <div style={{ fontSize: 'clamp(22px, 4vh, 44px)', fontWeight: 600, color: '#0F172A', textAlign: 'center', maxWidth: '90vw' }}>{share.row.title}</div>
+            <QRCodeSVG value={share.url} size={512} level="L" marginSize={2} style={{ width: 'min(70vh, 85vw)', height: 'min(70vh, 85vw)' }} title={`QR code to open ${share.row.title}`} />
+            <div style={{ fontSize: 'clamp(16px, 2.4vh, 26px)', color: '#475569', textAlign: 'center' }}>Open your phone camera, point it here, and tap the link</div>
+            <button onClick={closeQrFull} style={{ ...S.secondary, position: 'absolute', top: '20px', right: '20px' }}>Close</button>
+          </div>
+        )}
+
+        {/* Confirm (delete, replace) */}
+        {confirm && (
+          <div style={{ ...S.overlay, zIndex: 9995, alignItems: 'center' }}>
+            <div role="alertdialog" aria-modal="true" aria-label={confirm.title} style={{ ...S.dialog, maxWidth: '420px', textAlign: 'center' }}>
+              <h2 style={{ ...S.h2, fontSize: '21px' }}>{confirm.title}</h2>
+              <p style={{ margin: 0, color: '#475569', lineHeight: 1.5 }}>{confirm.body}</p>
+              <div style={{ display: 'flex', gap: '12px' }}>
+                <button onClick={() => setConfirm(null)} style={{ ...S.secondary, flex: 1, justifyContent: 'center' }}>Cancel</button>
+                <button onClick={confirm.onConfirm} style={{ ...(confirm.danger ? S.danger : S.primary), flex: 1, justifyContent: 'center' }}>{confirm.confirmLabel}</button>
+              </div>
+            </div>
+          </div>
+        )}
+        </div>,
+        document.body
       )}
     </div>
   );
