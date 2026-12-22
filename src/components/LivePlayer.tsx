@@ -298,7 +298,8 @@ export const LivePlayer: React.FC = () => {
       if (!next || next.status === 'finished') { setMoving(false); return; }
       setMoving(true);
       resetGame();
-      const ok = await joinGame(next.pin_code, nickname, true);
+      // Same student, same name as in the last game: no "Someone called ... is already in this game" question
+      const ok = await joinGame(next.pin_code, nickname, true, true);
       if (ok) { setMoved(true); setMoving(false); }   // if not, the next check tries again
     } catch { /* the next check tries again */ }
     finally { movingRef.current = false; }

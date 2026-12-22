@@ -470,18 +470,28 @@ export const LiveArena: React.FC<Props> = ({ showToast }) => {
       const supabase = await sb();
       // Close any old game first, so students can't join last class's game by mistake
       await supabase.from('live_sessions').update({ status: 'finished' }).in('status', ['active', 'waiting']);
-      // Next quiz with the same players keeps the PIN, so nothing changes for them
-      const pin = nextFrom?.pin_code || Math.floor(1000 + Math.random() * 9000).toString();
-      const { data, error } = await supabase.from('live_sessions')
-        .insert([{ pin_code: pin, quiz_id: quizTitle, status: 'waiting', game_mode: mode, time_limit: timeLimit }])
-        .select().single();
-      if (error) throw error;
+      // The database may allow each PIN only once, old games included. So a PIN
+      // that is taken is simply replaced by another one. "Next quiz, same players"
+      // tries the old PIN first; the phones move by the link below, not by the PIN.
+      const randomPin = () => Math.floor(1000 + Math.random() * 9000).toString();
+      let pin = nextFrom?.pin_code || randomPin();
+      let data: any = null;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const res = await supabase.from('live_sessions')
+          .insert([{ pin_code: pin, quiz_id: quizTitle, status: 'waiting', game_mode: mode, time_limit: timeLimit }])
+          .select().single();
+        if (!res.error) { data = res.data; break; }
+        if (res.error.code !== '23505') throw res.error;   // a real problem, not a taken PIN
+        pin = randomPin();
+      }
+      if (!data) throw new Error('No free PIN found');
       if (nextFrom) {
         const { error: linkError } = await supabase.from('live_sessions').update({ next_session_id: data.id }).eq('id', nextFrom.id);
-        if (linkError) showToast(`Students need to join again with PIN ${pin}.`, 'error');
+        if (linkError) showToast(`Students need to join again with PIN ${data.pin_code}.`, 'error');
+        else if (data.pin_code !== nextFrom.pin_code) showToast(`New PIN ${data.pin_code}. Students from the last game move to it on their own.`, 'success');
       }
       resetResults(); setNextFrom(null); setPlayers([]); setFresh([]); setSession(data);
-    } catch (e) { console.error(e); showToast('Could not open the lobby.', 'error'); }
+    } catch (e: any) { console.error(e); showToast(`Could not open the lobby${e?.code ? ` (error ${e.code})` : ''}.`, 'error'); }
     finally { setBusy(false); }
   };
 
@@ -719,7 +729,7 @@ export const LiveArena: React.FC<Props> = ({ showToast }) => {
 
       {nextFrom && (
         <div role="status" style={{ marginTop: 24, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '14px 18px', borderRadius: 16, background: C.greenSoft, border: '1px solid #A7F3D0', color: '#065F46', fontSize: 16 }}>
-          <b>Same players, new quiz.</b> The students from "{nextFrom.quiz_id}" will move to the new game on their own. The PIN stays {nextFrom.pin_code}.
+          <b>Same players, new quiz.</b> The students from "{nextFrom.quiz_id}" will move to the new game on their own.
           <button onClick={() => setNextFrom(null)} style={{ ...btn('text', 36), marginLeft: 'auto', color: '#065F46' }}>Start fresh instead</button>
         </div>
       )}
