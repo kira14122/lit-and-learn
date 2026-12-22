@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '@clerk/clerk-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getSupabaseClient } from '../supabaseClient';
@@ -152,6 +153,9 @@ export const MyLibrary: React.FC = () => {
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const replaceTargetRef = useRef<LibFile | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [font, setFont] = useState('inherit');
+  useEffect(() => { if (rootRef.current) setFont(window.getComputedStyle(rootRef.current).fontFamily); }, []);
 
   const [files, setFiles]       = useState<LibFile[]>([]);
   const [isLoading, setLoading] = useState(true);
@@ -723,7 +727,7 @@ export const MyLibrary: React.FC = () => {
   const selectedIds = visibleSelected.map(f => f.id);
 
   return (
-    <div className="ml-root" style={{ backgroundColor: '#fff', borderRadius: '32px', padding: '28px', border: '1px solid #E2E8F0', boxShadow: '0 10px 30px rgba(0,0,0,0.02)', color: '#0F172A' }}>
+    <div ref={rootRef} className="ml-root" style={{ backgroundColor: '#fff', borderRadius: '32px', padding: '28px', border: '1px solid #E2E8F0', boxShadow: '0 10px 30px rgba(0,0,0,0.02)', color: '#0F172A' }}>
       <style>{CSS}</style>
       <input ref={fileInputRef} type="file" multiple onChange={onPickFiles} style={{ display: 'none' }} />
       <input ref={replaceInputRef} type="file" onChange={onPickReplace} style={{ display: 'none' }} />
@@ -801,7 +805,7 @@ export const MyLibrary: React.FC = () => {
           </nav>
 
           {/* Main column */}
-          <main style={{ flex: '999 1 560px', minWidth: 0 }}>
+          <main style={{ flex: '999 1 560px', minWidth: 0, paddingBottom: selCount > 0 ? '84px' : 0 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
               <label style={{ position: 'relative', flex: '1 1 260px', minWidth: 0 }}>
                 <span style={S.srOnly}>Search your files</span>
@@ -822,7 +826,7 @@ export const MyLibrary: React.FC = () => {
             <div role="group" aria-label="Material" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '12px' }}>{materialPills}</div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minHeight: '32px', margin: '12px 0' }}>
-              <span style={{ fontSize: '15px', fontWeight: 600, marginRight: '4px' }}>{plural(visible.length, 'file')}</span>
+              <span style={{ fontSize: '15px', fontWeight: 600, marginRight: '4px' }}>{plural(visible.length, 'file')}{selCount > 0 && <span style={{ color: '#4F46E5' }}> · {selCount} selected</span>}</span>
               {chips.map(c => (
                 <button key={c.label} onClick={c.clear} aria-label={`Remove filter ${c.label}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '30px', padding: '0 8px 0 12px', border: '1px solid #C7D2FE', borderRadius: '9999px', background: '#EEF2FF', color: '#4338CA', fontFamily: 'inherit', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
                   {c.label}<IconClose s={14} c="#4338CA" />
@@ -907,8 +911,8 @@ export const MyLibrary: React.FC = () => {
             )}
 
             {/* Bulk action bar */}
-            {selCount > 0 && (
-              <div role="region" aria-label="Selected files" style={{ position: 'sticky', bottom: '20px', zIndex: 20, marginTop: '16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', background: '#0F172A', color: '#fff', borderRadius: '16px', padding: '10px 10px 10px 20px', boxShadow: '0 16px 36px -14px rgba(15,23,42,0.6)' }}>
+            {selCount > 0 && createPortal(
+              <div className="ml-root" role="region" aria-label="Selected files" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: '20px', zIndex: 9970, width: 'min(940px, calc(100% - 32px))', boxSizing: 'border-box', fontFamily: font, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', background: '#0F172A', color: '#fff', borderRadius: '16px', padding: '10px 10px 10px 20px', boxShadow: '0 16px 36px -14px rgba(15,23,42,0.6)' }}>
                 <span style={{ fontSize: '15px', fontWeight: 600, marginRight: '10px' }}>{selCount} selected</span>
                 <button className="ml-bar" onClick={handleBulkDownload} style={S.barBtn}>Download</button>
                 <div style={{ position: 'relative' }}>
@@ -933,7 +937,8 @@ export const MyLibrary: React.FC = () => {
                 <button className="ml-bar" onClick={openBulk} style={S.barBtn}>Edit details</button>
                 <button className="ml-bar" onClick={askBulkDelete} style={{ ...S.barBtn, color: '#FCA5A5' }}>Delete</button>
                 <button onClick={clearSelection} style={{ ...S.barBtn, border: 'none', marginLeft: 'auto', color: '#CBD5E1' }}>Clear selection</button>
-              </div>
+              </div>,
+              document.body
             )}
 
           </main>
@@ -941,15 +946,16 @@ export const MyLibrary: React.FC = () => {
       )}
 
       {/* Message (above the selection bar when it shows) */}
-      {toast && (
-        <div role="status" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: selCount > 0 ? '100px' : '24px', zIndex: 9999, width: 'max-content', maxWidth: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', background: toast.type === 'success' ? '#0F172A' : '#7F1D1D', color: '#fff', borderRadius: '16px', padding: '10px 10px 10px 20px', boxShadow: '0 16px 36px -14px rgba(15,23,42,0.6)' }}>
+      {toast && createPortal(
+        <div className="ml-root" role="status" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: selCount > 0 ? '100px' : '24px', zIndex: 9999, fontFamily: font, width: 'max-content', maxWidth: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', background: toast.type === 'success' ? '#0F172A' : '#7F1D1D', color: '#fff', borderRadius: '16px', padding: '10px 10px 10px 20px', boxShadow: '0 16px 36px -14px rgba(15,23,42,0.6)' }}>
           {toast.type === 'success' ? <IconCheck /> : <IconAlert />}
           <span style={{ fontSize: '15px', fontWeight: 500, marginRight: '8px' }}>{toast.text}</span>
           {toast.actions?.map(a => (
             <button key={a.label} className={a.primary ? '' : 'ml-bar'} onClick={a.run} style={a.primary ? { ...S.barBtn, border: 'none', background: '#fff', color: '#0F172A', fontWeight: 600 } : S.barBtn}>{a.label}</button>
           ))}
           <button onClick={() => setToast(null)} aria-label="Close message" style={S.iconBtn}><IconClose s={16} c="#CBD5E1" /></button>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Row menu */}
