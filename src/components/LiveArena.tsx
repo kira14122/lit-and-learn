@@ -77,6 +77,7 @@ export const LiveArena: React.FC<Props> = ({ showToast }) => {
   const [quizTitle, setQuizTitle] = useState('');
   const [mode, setMode]           = useState<GameMode>('standard');
   const [timeLimit, setTimeLimit] = useState<number | null>(20);
+  const [quizError, setQuizError] = useState(false);
 
   // Game
   const [session, setSession]   = useState<any | null>(null);
@@ -90,15 +91,17 @@ export const LiveArena: React.FC<Props> = ({ showToast }) => {
   sessionIdRef.current = session?.id ?? null;
 
   // ── Quizzes from the Practice Hub ──────────────────────────────────────────
-  useEffect(() => {
+  const loadQuizzes = () => {
+    setQuizError(false);
     client.fetch('*[_type == "practiceBank" && defined(title)]{ title, category } | order(title asc)')
       .then((data: any) => {
         const list = (data || []).filter((d: any) => d.title);
         setQuizzes(list);
         setQuizTitle(prev => prev || (list[0]?.title ?? ''));
       })
-      .catch((e: any) => { console.error(e); showToast('Could not load the quiz list.', 'error'); });
-  }, []);
+      .catch((e: any) => { console.error(e); setQuizError(true); });
+  };
+  useEffect(() => { loadQuizzes(); }, []);
 
   // Every category gets its own group, so no quiz is hidden from the list
   const quizGroups = useMemo(() => {
@@ -293,13 +296,20 @@ export const LiveArena: React.FC<Props> = ({ showToast }) => {
             <label style={label} htmlFor="arena-quiz">Quiz</label>
             <select id="arena-quiz" value={quizTitle} onChange={e => setQuizTitle(e.target.value)}
               style={{ width: '100%', padding: '16px', marginBottom: '32px', borderRadius: '12px', border: '2px solid #CBD5E1', fontSize: '1.1rem', backgroundColor: '#fff', cursor: 'pointer', color: '#0F172A', fontFamily: 'inherit' }}>
-              {quizzes.length === 0 && <option value="">Loading quizzes...</option>}
+              {quizzes.length === 0 && <option value="">{quizError ? 'Could not load the quizzes' : 'Loading quizzes...'}</option>}
               {quizGroups.map(([cat, titles]) => (
                 <optgroup key={cat} label={titleCase(cat)}>
                   {titles.map(t => <option key={`${cat}-${t}`} value={t}>{t}</option>)}
                 </optgroup>
               ))}
             </select>
+
+            {quizError && (
+              <div role="alert" style={{ margin: '-20px 0 28px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', color: '#B91C1C', fontWeight: 600 }}>
+                The quiz list could not be loaded. Check your internet connection.
+                <button onClick={loadQuizzes} style={{ padding: '8px 16px', borderRadius: '10px', border: '1px solid #FECACA', background: '#fff', color: '#B91C1C', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Try again</button>
+              </div>
+            )}
 
             <span style={label}>How students play</span>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '32px' }}>

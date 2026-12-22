@@ -215,7 +215,10 @@ export const LivePlayer: React.FC = () => {
     const i = currentQuestionIndex;
     if (session.time_limit == null) { setTimer({ i, left: null }); return; }
     const limit = Number(session.time_limit);
-    const tick = () => setTimer({ i, left: Math.max(0, limit - Math.floor((Date.now() - start) / 1000)) });
+    const tick = () => {
+      const left = Math.max(0, limit - Math.floor((Date.now() - start) / 1000));
+      setTimer(prev => prev.i === i && prev.left === left ? prev : { i, left });
+    };
     tick();
     const id = window.setInterval(tick, 250);
     document.addEventListener('visibilitychange', tick);
