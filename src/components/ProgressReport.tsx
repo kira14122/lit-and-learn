@@ -428,10 +428,12 @@ export const ProgressReport: React.FC<ProgressReportProps> = ({ student, grades,
   const loadSaved = async (isCancelled: () => boolean = () => false) => {
     setLoadState('loading');
     try {
-      const supabase = getSupabaseClient((await getToken({ template: 'supabase' })) || '');
-      const { data, error } = await supabase
+      const ask = async () => getSupabaseClient((await getToken({ template: 'supabase' })) || '')
         .from('progress_reports').select('*')
         .eq('student_id', student.id).order('updated_at', { ascending: false });
+      let { data, error } = await ask();
+      // A short break in the connection: try once more before showing the red message.
+      if (error && !isCancelled()) { await new Promise((r) => setTimeout(r, 1200)); ({ data, error } = await ask()); }
       if (error) throw error;
       if (isCancelled()) return;
       setSavedReports(data || []);

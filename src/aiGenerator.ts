@@ -122,16 +122,22 @@ export interface QuickGrammarActivity {
 let _lastRateLimited = false;
 export function wasRateLimited(): boolean { return _lastRateLimited; }
 
-async function callGemini(prompt: string, supabaseUrl: string, anonKey: string): Promise<string | null> {
+/** fetch with a time limit, so a model that hangs can never keep a page waiting. */
+async function fetchFor(ms: number, url: string, init: RequestInit): Promise<{ status: number; ok: boolean; data: any }> {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ms);
+  try { const res = await fetch(url, { ...init, signal: stop.signal }); return { status: res.status, ok: res.ok, data: res.ok ? await res.json() : null }; }
+  finally { clearTimeout(timer); }
+}
+async function callGemini(prompt: string, supabaseUrl: string, anonKey: string, quick: boolean): Promise<string | null> {
   try {
-    const res = await fetch(`${supabaseUrl}/functions/v1/ask-gemini`, {
+    const res = await fetchFor(quick ? 30_000 : 55_000, `${supabaseUrl}/functions/v1/ask-gemini`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${anonKey}` },
-      body:    JSON.stringify({ prompt }),
+      body:    JSON.stringify({ prompt, quick }),
     });
     if (res.status === 429) { _lastRateLimited = true; console.warn('⚠️ Gemini rate-limited (429) — trying Groq.'); return null; }
     if (!res.ok) { console.warn(`⚠️ Gemini returned ${res.status} — trying Groq.`); return null; }
-    const data = await res.json();
+    const data = res.data;
     // The ask-gemini edge function returns { text } on success or { error } on
     // failure — the SAME clean shape as ask-groq. Read THAT, not the raw Google
     // response: gemini-3.x are thinking models whose answer is not in parts[0],
@@ -149,16 +155,16 @@ async function callGemini(prompt: string, supabaseUrl: string, anonKey: string):
   } catch (err) { console.warn('⚠️ Gemini error:', err); return null; }
 }
 
-async function callGroq(prompt: string, supabaseUrl: string, anonKey: string): Promise<string | null> {
+async function callGroq(prompt: string, supabaseUrl: string, anonKey: string, quick: boolean): Promise<string | null> {
   try {
-    const res = await fetch(`${supabaseUrl}/functions/v1/ask-groq`, {
+    const res = await fetchFor(quick ? 22_000 : 24_000, `${supabaseUrl}/functions/v1/ask-groq`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${anonKey}` },
-      body:    JSON.stringify({ prompt }),
+      body:    JSON.stringify({ prompt, quick }),
     });
     if (res.status === 429) { _lastRateLimited = true; console.error('🚨 Groq rate-limited (429).'); return null; }
     if (!res.ok) { console.error(`🚨 Groq returned ${res.status}.`); return null; }
-    const data = await res.json();
+    const data = res.data;
     const text = data.text?.trim();
     if (!text) { console.error('🚨 Groq returned empty.'); return null; }
     console.log('✅ Groq responded (fallback).');
@@ -166,16 +172,17 @@ async function callGroq(prompt: string, supabaseUrl: string, anonKey: string): P
   } catch (err) { console.error('🚨 Groq error:', err); return null; }
 }
 
-async function callAI(prompt: string): Promise<string | null> {
+/** quick: a short text, such as feedback, that the teacher is waiting for. */
+async function callAI(prompt: string, quick = false): Promise<string | null> {
   _lastRateLimited = false;
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
   const anonKey     = import.meta.env.VITE_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !anonKey) { console.error('🚨 Supabase keys missing.'); return null; }
-  return (await callGemini(prompt, supabaseUrl, anonKey)) ?? (await callGroq(prompt, supabaseUrl, anonKey));
+  return (await callGemini(prompt, supabaseUrl, anonKey, quick)) ?? (await callGroq(prompt, supabaseUrl, anonKey, quick));
 }
 
 /** Gemini, then Groq. Null when neither answers. For callers outside this file. */
-export const askAI = (prompt: string): Promise<string | null> => callAI(prompt);
+export const askAI = (prompt: string): Promise<string | null> => callAI(prompt, true);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // UTILITIES
@@ -1097,7 +1104,7 @@ export async function generateWorksheetActivity(
   activityType:   string,
   numQuestions:   number,
   inputMode:      'topic' | 'customText',
-  includePassage: boolean,
+  _includePassage: boolean,
   passageWords:   number = 150
 ): Promise<any | null> {
   try {
