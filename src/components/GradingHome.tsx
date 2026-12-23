@@ -28,6 +28,8 @@ const extra = async (what: string, ask: PromiseLike<any>): Promise<any[] | null>
 // Another tab of the dashboard closes this page. Coming back opens it where you were.
 let last: View = { page: 'home' };
 let lastTerm = '';
+/** Opens Grading on this student's results. Used by the Inbox. */
+export const openStudent = (s: any) => { lastTerm = ''; last = { page: 'student', id: s.id }; write('ll_grading_class', { term: termOf(new Date()), level: s.course_level, time: s.class_time }); };
 
 export const GradingHome: React.FC<{
   students: any[]; setStudents: React.Dispatch<React.SetStateAction<any[]>>;

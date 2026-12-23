@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useAuth, useUser, SignInButton } from '@clerk/clerk-react';
 import { getSupabaseClient } from '../supabaseClient';
 
@@ -8,14 +8,15 @@ export const ContactPage: React.FC = () => {
 
   // --- STATE ---
   const [message, setMessage] = useState('');
-  const [botField, setBotField] = useState(''); // The Honeypot
+  const [sentTo, setSentTo] = useState(''); // the address the answer goes to, after sending
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState<{ text: string, type: 'success' | 'error' } | null>(null);
 
   // Verified identity comes ONLY from the Clerk session — never from user input
-  const verifiedName = user?.fullName || '';
   const verifiedEmail = user?.primaryEmailAddress?.emailAddress || '';
+  // Some accounts have no name: the email address is shown instead.
+  const verifiedName = user?.fullName || user?.username || verifiedEmail;
 
   const showToast = (text: string, type: 'success' | 'error') => {
     setToast({ text, type });
@@ -25,12 +26,6 @@ export const ContactPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // HONEYPOT TRAP: If a bot fills this, fake a success message
-    if (botField) {
-      showToast('Message sent to Dr. Chouit successfully!', 'success');
-      return;
-    }
-
     // Hard gate: no signed-in user, no submission — even if someone
     // manipulates the DOM to reveal the form.
     if (!isSignedIn || !userId || !verifiedEmail) {
@@ -38,7 +33,7 @@ export const ContactPage: React.FC = () => {
       return;
     }
 
-    if (!message.trim()) return;
+    if (!message.trim() || isSubmitting) return;
 
     setIsSubmitting(true);
 
@@ -50,19 +45,19 @@ export const ContactPage: React.FC = () => {
         {
           name: verifiedName,
           email: verifiedEmail,
-          message: message,
+          message: message.trim(),
           user_id: userId, // Always linked to a real, verified account
         }
       ]);
 
       if (error) throw error;
 
-      showToast('Message sent to Dr. Chouit successfully!', 'success');
+      setSentTo(verifiedEmail);
       setMessage('');
 
     } catch (error) {
       console.error('Error sending message:', error);
-      showToast('Failed to send message. Please try again later.', 'error');
+      showToast('Your message was not sent. Please try again.', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -74,11 +69,11 @@ export const ContactPage: React.FC = () => {
       {/* TOAST NOTIFICATION */}
       {toast && (
         <div style={{ position: 'fixed', top: '24px', left: '50%', transform: 'translateX(-50%)', backgroundColor: toast.type === 'success' ? '#10B981' : '#EF4444', color: '#ffffff', padding: '16px 32px', borderRadius: '9999px', fontWeight: '700', fontSize: '1.1rem', boxShadow: '0 10px 25px rgba(0,0,0,0.2)', zIndex: 9998, display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {toast.type === 'success' ? '✅' : '❌'} {toast.text}
+          {toast.text}
         </div>
       )}
 
-      <div className="soft-card" style={{ backgroundColor: '#ffffff', borderRadius: '32px', padding: '48px', border: '1px solid #E2E8F0', boxShadow: '0 10px 30px rgba(0,0,0,0.02)' }}>
+      <div className="soft-card" style={{ backgroundColor: '#ffffff', borderRadius: '32px', padding: 'clamp(24px, 6vw, 48px)', border: '1px solid #E2E8F0', boxShadow: '0 10px 30px rgba(0,0,0,0.02)' }}>
 
         <div style={{ textAlign: 'center', marginBottom: '40px' }}>
           <div style={{ width: '64px', height: '64px', backgroundColor: '#EEF2FF', color: '#4F46E5', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
@@ -114,16 +109,19 @@ export const ContactPage: React.FC = () => {
             </SignInButton>
           </div>
 
+        ) : sentTo ? (
+
+          /* ---------- SENT: stays on the screen, so nobody wonders if it worked ---------- */
+          <div role="status" style={{ textAlign: 'center', backgroundColor: '#F0FDF7', border: '2px solid #BBF0D8', borderRadius: '20px', padding: '40px 28px' }}>
+            <h2 style={{ margin: '0 0 10px 0', fontSize: '1.5rem', color: '#0F172A', fontWeight: '800' }}>Your message was sent</h2>
+            <p style={{ color: '#475569', fontSize: '1.1rem', margin: '0 0 26px 0', lineHeight: '1.6', overflowWrap: 'anywhere' }}>Dr. Chouit will answer by email.<br/>Check your email: <strong>{sentTo}</strong></p>
+            <button type="button" onClick={() => setSentTo('')} style={{ backgroundColor: '#ffffff', color: '#4F46E5', border: '2px solid #C7D2FE', padding: '14px 28px', borderRadius: '16px', fontWeight: '700', fontSize: '1.05rem', cursor: 'pointer' }}>Write another message</button>
+          </div>
+
         ) : (
 
           /* ---------- STUDENT VIEW: verified identity, locked fields ---------- */
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-
-            {/* THE HONEYPOT - Hidden from humans using CSS */}
-            <div style={{ position: 'absolute', opacity: 0, top: '-9999px', left: '-9999px' }} aria-hidden="true">
-              <label>Website URL</label>
-              <input type="text" name="website" tabIndex={-1} autoComplete="off" value={botField} onChange={(e) => setBotField(e.target.value)} />
-            </div>
 
             {/* VERIFIED IDENTITY — pulled from the Clerk account, not typed */}
             <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
@@ -148,9 +146,9 @@ export const ContactPage: React.FC = () => {
                 />
               </div>
             </div>
-            <p style={{ margin: '-12px 0 0 4px', fontSize: '0.85rem', color: '#94A3B8', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <p style={{ margin: '-12px 0 0 4px', fontSize: '0.95rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10B981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-              Sent securely from your account
+              Dr. Chouit will answer to this email address
             </p>
 
             <div>
@@ -160,6 +158,8 @@ export const ContactPage: React.FC = () => {
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="How can I help you today?"
                 rows={6}
+                maxLength={5000}
+                aria-label="Your message"
                 required
                 style={{ width: '100%', padding: '16px', borderRadius: '12px', border: '2px solid #E2E8F0', backgroundColor: '#ffffff', color: '#0F172A', fontSize: '1.05rem', outline: 'none', resize: 'vertical', transition: 'border-color 0.2s' }}
                 onFocus={(e) => e.target.style.borderColor = '#4F46E5'}
