@@ -15,13 +15,15 @@ export interface BlankPage { id: string; items: Item[] }
 export interface Doc { v: 1; view: 'pdf' | 'blank'; pdf: Record<string, Item[]>; blank: BlankPage[] }
 export interface PdfRef { sha: string; name: string }
 export interface Board { id: string; name: string; pdf: PdfRef | null; doc: Doc; rev: number }
-export interface BoardRow { id: string; name: string; pdf: PdfRef | null; updated_at: string; waiting?: boolean }
+export interface BoardRow { id: string; name: string; pdf: PdfRef | null; updated_at: string; waiting?: boolean;
+  /** Grammar lessons are kept in the same place: kind is 'lesson', base is the ready-made lesson it comes from. */
+  kind?: string | null; base?: string | null; unit?: string | null }
 export interface LibraryPdf { id: string; title: string; skill: string | null; type: string | null; storage_path: string; file_name: string | null; file_size: number | null }
 
 export const newId = (): string => crypto.randomUUID();
 export const emptyDoc = (view: 'pdf' | 'blank'): Doc => ({ v: 1, view, pdf: {}, blank: [{ id: newId(), items: [] }] });
 /** Reads a saved board safely, also one from an older version. */
-const readDoc = (d: any): Doc => ({
+const readDoc = (d: any): Doc => d?.kind === 'lesson' ? d : ({
   v: 1, view: d?.view === 'blank' ? 'blank' : 'pdf',
   pdf: d?.pdf && typeof d.pdf === 'object' ? d.pdf : {},
   blank: Array.isArray(d?.blank) && d.blank.length ? d.blank : [{ id: newId(), items: [] }],
@@ -92,21 +94,34 @@ const closing = new Set<Promise<void>>();
 const settled = () => within(5000, Promise.all(closing)).catch(() => {});
 const soon = (ms: number) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 
+const about = (d: any) => ({ kind: d?.kind, base: d?.base, unit: d?.unit });
+
 export const listBoards = async (getToken: GetToken): Promise<BoardRow[]> => {
   await settled(); void tidyComputer();
-  const mine = (await drafts()).map(d => ({ id: d.id, name: d.name, pdf: d.pdf, updated_at: new Date(d.at).toISOString(), waiting: true }));
+  const mine = (await drafts()).map(d => ({ id: d.id, name: d.name, pdf: d.pdf, updated_at: new Date(d.at).toISOString(), waiting: true, ...about(d.doc) }));
   let rows: BoardRow[] = [];
   try {
-    const { data, error } = await (await db(getToken)).from('boards').select('id,name,pdf,updated_at').order('updated_at', { ascending: false }).limit(300).abortSignal(soon(20000));
+    const { data, error } = await (await db(getToken)).from('boards').select('id,name,pdf,updated_at,kind:doc->>kind,base:doc->>base,unit:doc->>unit').order('updated_at', { ascending: false }).limit(300).abortSignal(soon(20000));
     if (error) throw error;
-    rows = (data || []) as BoardRow[];
+    rows = (data || []) as unknown as BoardRow[];
   } catch (e) { if (!mine.length) throw e; }
   const ids = new Set(mine.map(m => m.id));
   return [...mine, ...rows.filter(r => !ids.has(r.id))].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 };
 
 export interface Loaded { board: Board; waiting: boolean; fileSent: boolean; mine: string[] }
-export const loadBoard = async (getToken: GetToken, id: string): Promise<Loaded> => {
+const isLesson = (l: Loaded) => (l.board.doc as any).kind === 'lesson';
+export const loadBoard = async (getToken: GetToken, id: string): Promise<Loaded> => { const l = await load(getToken, id); if (isLesson(l)) throw new Error('gone'); return l; };
+export const loadLesson = async (getToken: GetToken, id: string): Promise<Loaded> => { const l = await load(getToken, id); if (!isLesson(l)) throw new Error('gone'); return l; };
+/** Your own version of a ready-made lesson, if you made one. */
+export const ownLesson = async (getToken: GetToken, base: string): Promise<string | null> => {
+  await settled();
+  const d = (await drafts()).filter(x => (x.doc as any)?.base === base).sort((a, b) => b.at - a.at)[0]; if (d) return d.id;
+  const { data, error } = await (await db(getToken)).from('boards').select('id').eq('doc->>base', base).order('updated_at', { ascending: false }).limit(1).abortSignal(soon(10000));
+  if (error) throw error;
+  return data?.[0]?.id || null;
+};
+const load = async (getToken: GetToken, id: string): Promise<Loaded> => {
   await settled();
   const d = (await drafts()).find(x => x.id === id);
   if (d) return { board: { id, name: d.name, pdf: d.pdf, doc: readDoc(d.doc), rev: d.rev }, waiting: true, fileSent: d.fileSent, mine: d.mine || [] };
