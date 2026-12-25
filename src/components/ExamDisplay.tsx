@@ -1,292 +1,119 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+// ExamDisplay.tsx
+// The projector screen: /exam/display/:code. A clock with the check-in code, or the student whose turn it is.
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { getSupabaseClient } from '../supabaseClient';
 
-// ──────────────────────────────────────────────────────────────────────────
-// Types
-// ──────────────────────────────────────────────────────────────────────────
-type ExamQueue = {
-  id: string;
-  code: string;
-  title: string;
-  examiner_name: string | null;
-  ends_at: string | null;
-  display_mode: 'clock' | 'speaking';
-  current_entry_id: string | null;
+interface Exam { id: string; code: string; title: string; starts_at: string | null; ends_at: string | null; display_mode: string; current_entry_id: string | null; is_open: boolean; stay_open: boolean; created_at: string }
+interface Entry { id: string; name: string; session_label: string | null; status: string; joined_at: string; queue_at: string | null }
+const INK = '#14182F', PURPLE = '#4338CA', GREY = '#4A516B';
+// Every size is a share of the screen, so it looks the same on any projector.
+const u = (n: number) => `calc(var(--u) * ${n})`;
+const place = (e: Entry) => new Date(e.queue_at || e.joined_at).getTime();
+
+/** The largest size at which the name fits, on one line or on two. */
+const fit = (name: string, width: number, height: number, most: number): { size: number; lines: string[] } => {
+  const c = document.createElement('canvas').getContext('2d'); if (!c) return { size: most * 0.6, lines: [name] };
+  c.font = '600 100px Fredoka, sans-serif';
+  const long = (t: string) => Math.max(1, c.measureText(t).width) / 100, one = Math.min(most, width / long(name)), words = name.split(' ');
+  let best = { size: one, lines: [name] };
+  for (let i = 1; i < words.length; i++) {
+    const l = [words.slice(0, i).join(' '), words.slice(i).join(' ')], size = Math.min(most, width / Math.max(...l.map(long)), height / 2 / 1.04);
+    if (size > best.size * (best.lines.length === 1 ? 1.35 : 1)) best = { size, lines: l };
+  }
+  return best;
 };
-type Entry = { id: string; name: string; session_label: string | null; status: string; joined_at: string };
-
-type Phase = 'loading' | 'notfound' | 'ready';
-
-const pad = (n: number) => String(n).padStart(2, '0');
-
-// Crossed-out phone — same icon family as the check-in page (no emoji).
-const IconPhoneOff = ({ size = 32 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path>
-    <line x1="23" y1="1" x2="1" y2="23"></line>
-  </svg>
-);
+const Name: React.FC<{ name: string }> = ({ name }) => {
+  const box = useRef<HTMLDivElement>(null), [at, setAt] = useState({ size: 100, lines: [name] });
+  useLayoutEffect(() => {
+    const go = () => { const b = box.current; if (b) setAt(fit(name, b.clientWidth * 0.98, window.innerHeight * 0.42, b.clientWidth * 0.142)); };
+    go(); let on = true; document.fonts?.load?.('600 100px Fredoka').then(() => { if (on) go(); }).catch(() => undefined);
+    window.addEventListener('resize', go); return () => { on = false; window.removeEventListener('resize', go); };
+  }, [name]);
+  return <div ref={box} style={{ width: '100%' }}><h1 style={{ margin: `${u(8)} 0 ${u(14)}`, color: INK, fontSize: at.size, fontWeight: 600, lineHeight: 1.04, letterSpacing: '-.02em', whiteSpace: 'nowrap' }}>{at.lines.map(l => <span key={l} style={{ display: 'block' }}>{l}</span>)}</h1></div>;
+};
 
 export const ExamDisplay: React.FC = () => {
-  const { code: rawCode } = useParams();
-  const code = (rawCode || '').toUpperCase().trim();
+  const { code: raw } = useParams(), code = (raw || '').toUpperCase().trim();
+  const db = useRef<any>(null); if (!db.current) db.current = getSupabaseClient();
+  const [q, setQ] = useState<Exam | null>(null), [list, setList] = useState<Entry[]>([]), [state, setState] = useState<'loading' | 'none' | 'net' | 'ok'>('loading'), [now, setNow] = useState(() => Date.now());
 
-  const [phase, setPhase] = useState<Phase>('loading');
-  const [queue, setQueue] = useState<ExamQueue | null>(null);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [now, setNow] = useState<Date>(new Date());
-  const [flashKey, setFlashKey] = useState(0);
-  const [soundReady, setSoundReady] = useState(false);
-
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://litnlearn.com';
-  const checkInUrl = `${origin}/exam/${code}`;
-  const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(checkInUrl)}`;
-
-  // ── Audio (Web Audio API; unlocked on first interaction) ────────────────────
-  const audioRef = useRef<AudioContext | null>(null);
-  const unlockAudio = () => {
+  // The exam and the list are always read together. Changes arrive at once, and a check every
+  // 8 seconds finds what a weak connection missed. The last good screen stays while it is offline.
+  const turn = useRef(0);
+  const load = useCallback(async () => {
+    const mine = ++turn.current;
     try {
-      if (!audioRef.current) {
-        const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
-        if (Ctx) audioRef.current = new Ctx();
-      }
-      audioRef.current?.resume();
-      if (audioRef.current) setSoundReady(true);
-    } catch { /* ignore */ }
-  };
-  const playChime = () => {
-    const ctx = audioRef.current;
-    if (!ctx) return;
-    const t0 = ctx.currentTime;
-    ([[880, 0], [1174.66, 0.16]] as [number, number][]).forEach(([freq, offset]) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      osc.connect(gain); gain.connect(ctx.destination);
-      const start = t0 + offset;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.22, start + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.55);
-      osc.start(start); osc.stop(start + 0.6);
-    });
-  };
-  useEffect(() => {
-    const h = () => unlockAudio();
-    window.addEventListener('click', h);
-    window.addEventListener('keydown', h);
-    return () => { window.removeEventListener('click', h); window.removeEventListener('keydown', h); };
-  }, []);
-
-  // ── Live clock tick ─────────────────────────────────────────────────────────
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  // ── Fetchers ─────────────────────────────────────────────────────────────────
-  const loadEntries = async (queueId: string) => {
-    const db = getSupabaseClient();
-    const { data } = await db.from('exam_queue_entries').select('id,name,session_label,status,joined_at').eq('queue_id', queueId);
-    setEntries((data as Entry[]) || []);
-  };
-
-  useEffect(() => {
-    let cancelled = false;
-    let channel: any;
-    (async () => {
-      try {
-        const db = getSupabaseClient();
-        const { data, error } = await db.from('exam_queues').select('id,code,title,examiner_name,ends_at,display_mode,current_entry_id').eq('code', code).maybeSingle();
-        if (cancelled) return;
-        if (error || !data) { setPhase('notfound'); return; }
-        const q = data as ExamQueue;
-        setQueue(q);
-        await loadEntries(q.id);
-        if (cancelled) return;
-        setPhase('ready');
-        channel = db.channel(`examdisplay_${q.id}`)
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'exam_queue_entries', filter: `queue_id=eq.${q.id}` }, () => loadEntries(q.id))
-          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'exam_queues', filter: `id=eq.${q.id}` }, (payload: any) => {
-            setQueue(prev => prev ? { ...prev, ...payload.new } : prev);
-          })
-          .subscribe();
-      } catch { if (!cancelled) setPhase('notfound'); }
-    })();
-    return () => { cancelled = true; if (channel) channel.unsubscribe(); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+      const x = await db.current.from('exam_queues').select('id,code,title,starts_at,ends_at,display_mode,current_entry_id,is_open,stay_open,created_at').eq('code', code).maybeSingle();
+      if (x.error) throw x.error;
+      if (!x.data) { if (turn.current === mine) setState('none'); return; }
+      const e = await db.current.from('exam_queue_entries').select('id,name,session_label,status,joined_at,queue_at').eq('queue_id', x.data.id);
+      if (e.error) throw e.error;
+      if (turn.current === mine) { setQ(x.data); setList(e.data || []); setState('ok'); }
+    } catch (e) { console.error('ExamDisplay load:', e); if (turn.current === mine) setState(s => (s === 'ok' ? s : 'net')); }
   }, [code]);
-
-  // ── Chime + flash when a new student is called ──────────────────────────────
-  const prevCurrent = useRef<string | null>(null);
-  const initialized = useRef(false);
   useEffect(() => {
-    if (!queue) return;
-    const cur = queue.current_entry_id || null;
-    if (!initialized.current) { prevCurrent.current = cur; initialized.current = true; return; }
-    if (cur && cur !== prevCurrent.current) { setFlashKey(k => k + 1); playChime(); }
-    prevCurrent.current = cur;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queue?.current_entry_id]);
+    load(); const t = setInterval(load, 8000), back = () => { if (document.visibilityState === 'visible') load(); };
+    window.addEventListener('online', load); document.addEventListener('visibilitychange', back);
+    return () => { turn.current++; clearInterval(t); window.removeEventListener('online', load); document.removeEventListener('visibilitychange', back); };
+  }, [load]);
+  const id = q?.id;
+  useEffect(() => {
+    if (!id) return;
+    let wait: ReturnType<typeof setTimeout> | undefined; const soon = () => { clearTimeout(wait); wait = setTimeout(load, 150); }, c = db.current;
+    const ch = c.channel(`exam_show_${id}_${Math.random().toString(36).slice(2)}`).on('postgres_changes', { event: '*', schema: 'public', table: 'exam_queue_entries', filter: `queue_id=eq.${id}` }, soon).on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'exam_queues', filter: `id=eq.${id}` }, soon).subscribe();
+    return () => { clearTimeout(wait); c.removeChannel(ch); };
+  }, [id, load]);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
-  // ── Derived ──────────────────────────────────────────────────────────────────
-  const ordered = useMemo(() => [...entries].sort((a, b) => new Date(a.joined_at).getTime() - new Date(b.joined_at).getTime()), [entries]);
-  const nowSpeaking = useMemo(() => {
-    if (queue?.current_entry_id) return ordered.find(e => e.id === queue.current_entry_id) || null;
-    return ordered.find(e => e.status === 'speaking') || null;
-  }, [ordered, queue?.current_entry_id]);
-  const nextUp = useMemo(() => ordered.filter(e => e.status === 'waiting').slice(0, 4), [ordered]);
-  const checkedIn = ordered.filter(e => e.status !== 'no_show').length;
+  // ── The sound when a student is called ────────────────────────────────────
+  const audio = useRef<AudioContext | null>(null), [sound, setSound] = useState(false);
+  useEffect(() => {
+    const on = () => { try { audio.current = audio.current || new AudioContext(); audio.current.resume(); setSound(true); } catch { /* no sound */ } };
+    window.addEventListener('click', on); window.addEventListener('keydown', on);
+    return () => { window.removeEventListener('click', on); window.removeEventListener('keydown', on); };
+  }, []);
+  const before = useRef<string | null | undefined>(undefined), turnId = q ? q.current_entry_id : undefined;
+  useEffect(() => {
+    if (turnId === undefined) return;
+    const c = audio.current;
+    if (before.current !== undefined && turnId && turnId !== before.current && c) [[880, 0], [1174.66, 0.16]].forEach(([f, d]) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + d; o.frequency.value = f; o.connect(g); g.connect(c.destination); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.22, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55); o.start(t); o.stop(t + 0.6); });
+    before.current = turnId;
+  }, [turnId]);
 
-  const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  const clockStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  const secStr = pad(now.getSeconds());
+  const order = useMemo(() => [...list].sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name)), [list]);
+  const speaker = order.find(e => e.id === q?.current_entry_id) || order.find(e => e.status === 'speaking') || null, next = order.filter(e => e.status === 'waiting');
 
-  const remaining = useMemo(() => {
-    if (!queue?.ends_at) return null;
-    return Math.max(0, Math.floor((new Date(queue.ends_at).getTime() - now.getTime()) / 1000));
-  }, [queue?.ends_at, now]);
-  const remainingStr = remaining == null ? null : (() => {
-    const h = Math.floor(remaining / 3600), m = Math.floor((remaining % 3600) / 60), s = remaining % 60;
-    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-  })();
+  const frame = (inside: React.ReactNode, style?: React.CSSProperties) => <div className="xd" style={style}><style>{`@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap'); body { margin: 0; } .xd { --u: min(0.0625vw, 0.11111vh); position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; background: #fff; color: ${INK}; font-family: Fredoka, sans-serif; font-variant-numeric: tabular-nums; line-height: 1.2; } .xd * { box-sizing: border-box; font-family: inherit; } @keyframes xdIn { from { transform: scale(.94); opacity: .3; } } .xd .in { animation: xdIn .5s ease-out; } @media (prefers-reduced-motion: reduce) { .xd .in { animation: none; } }`}</style>{inside}</div>;
+  if (state !== 'ok' || !q) return frame(<div style={{ margin: 'auto', textAlign: 'center' }}><div style={{ fontSize: u(80), fontWeight: 600 }}>{state === 'loading' ? 'Loading…' : state === 'net' ? 'No connection' : 'This exam is not available'}</div><div style={{ marginTop: u(14), color: GREY, fontSize: u(34) }}>{state === 'net' ? 'The screen tries again by itself.' : state === 'none' ? `Code ${code}. An exam stays on this screen until one day after it ends.` : ''}</div></div>);
 
-  // ── Palette ──────────────────────────────────────────────────────────────────
-  const BG = '#1E1B4B', LIGHT = '#E0E7FF', MUTE = '#A5B4FC', ROSE = '#FB7185';
+  const d = new Date(now), time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, ''), hm = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
+  const start = new Date(q.starts_at || q.created_at).getTime(), end = q.ends_at ? new Date(q.ends_at).getTime() : 0, soon = now < start, left = Math.max(0, end - now), min = Math.ceil(left / 60_000);
+  const share = !end || soon ? 1 : end > start ? Math.min(1, left / (end - start)) : 0;
+  const words = !end ? '' : soon ? `Starts at ${hm(q.starts_at || q.created_at)}` : !left ? 'Time is up' : min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''} left` : `${min} min left`;
+  const open = q.is_open && (!end || now < end || q.stay_open), host = window.location.host;
+  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(`${window.location.origin}/exam/${q.code}`)}`;
+  const hint = !sound && <div style={{ position: 'absolute', left: '50%', top: u(16), transform: 'translateX(-50%)', padding: `${u(6)} ${u(18)}`, borderRadius: u(20), background: INK, color: '#fff', fontSize: u(20), whiteSpace: 'nowrap' }}>Click the screen once to turn on the sound</div>;
 
-  const wrap: React.CSSProperties = { minHeight: '100vh', background: BG, color: LIGHT, display: 'flex', flexDirection: 'column', padding: 'clamp(20px, 3vw, 48px)', boxSizing: 'border-box', overflow: 'hidden' };
+  if (q.display_mode !== 'speaking') return frame(<>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: u(30), padding: `${u(48)} ${u(72)} 0` }}><div style={{ fontSize: u(48), fontWeight: 600 }}>{q.title}</div><div style={{ color: GREY, fontSize: u(34), whiteSpace: 'nowrap' }}>{d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div></div>
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: u(150), minHeight: 0, paddingBottom: u(26) }}>
+      <div style={{ position: 'relative', width: u(640), height: u(640), flex: 'none' }}><svg viewBox="0 0 640 640" fill="none" strokeWidth="34" aria-hidden="true" style={{ display: 'block', width: '100%', height: '100%' }}><circle cx="320" cy="320" r="296" stroke="#E3E5F1" />{share > 0.003 && <circle cx="320" cy="320" r="296" stroke={PURPLE} strokeLinecap={share < 1 ? 'round' : 'butt'} pathLength={100} strokeDasharray={share < 1 ? `${share * 100} 100` : undefined} transform={`rotate(${-90 + (1 - share) * 360} 320 320)`} />}</svg>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}><div style={{ fontSize: u(time.length > 4 ? 190 : 220), fontWeight: 600, lineHeight: 0.95, letterSpacing: '-.02em' }}>{time}</div>{words && <div style={{ marginTop: u(18), color: !left && !soon ? '#B42318' : PURPLE, fontSize: u(54), fontWeight: 600 }}>{words}</div>}{end > 0 && <div style={{ marginTop: u(6), color: GREY, fontSize: u(34) }}>{left ? 'Ends' : 'Ended'} {hm(q.ends_at as string)}</div>}</div></div>
+      {open && <div style={{ width: u(520), flex: 'none', textAlign: 'center' }}><div style={{ fontSize: u(58), fontWeight: 600, lineHeight: 1.1 }}>Scan to check in</div><div style={{ display: 'inline-block', margin: `${u(24)} 0 ${u(18)}`, padding: u(24), border: `${u(10)} solid ${PURPLE}`, borderRadius: u(34), lineHeight: 0 }}><img src={qr} alt="Scan to check in" style={{ width: u(330), height: u(330) }} /></div>
+        <div style={{ color: GREY, fontSize: u(30) }}>{host}/exam</div><div style={{ paddingLeft: u(8), fontSize: u(72), fontWeight: 600, letterSpacing: u(8), lineHeight: 1.1 }}>{q.code}</div><div style={{ marginTop: u(16), fontSize: u(34), fontWeight: 500 }}>Then put your phone away</div></div>}
+    </div>{hint}</>);
 
-  // ── Render ───────────────────────────────────────────────────────────────────
-  if (phase === 'loading') {
-    return <div style={{ ...wrap, alignItems: 'center', justifyContent: 'center' }}><div style={{ fontSize: '1.5rem', color: MUTE }}>Loading…</div></div>;
-  }
-  if (phase === 'notfound' || !queue) {
-    return <div style={{ ...wrap, alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}><div><div style={{ fontSize: 'clamp(40px,7vw,90px)', fontWeight: 800, color: '#fff' }}>Exam not found</div><div style={{ fontSize: '1.4rem', color: MUTE, marginTop: '12px' }}>No exam matches the code {code}.</div></div></div>;
-  }
-
-  const soundHint = !soundReady && (
-    <div style={{ position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)', background: 'rgba(255,255,255,0.12)', color: '#fff', padding: '10px 22px', borderRadius: '9999px', fontSize: '1rem', fontWeight: 600, backdropFilter: 'blur(4px)' }}>
-      🔊 Click anywhere once to enable the call chime
+  const cards = next.slice(0, 3), box: React.CSSProperties = { display: 'flex', flex: 1, flexDirection: 'column', justifyContent: 'center', minWidth: 0, maxWidth: u(600), minHeight: u(196), padding: `${u(12)} ${u(30)}`, borderRadius: u(22) };
+  return frame(<>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: u(30), padding: `${u(48)} ${u(72)} 0` }}><div><div style={{ fontSize: u(48), fontWeight: 600 }}>{q.title}</div>{end > 0 && <div style={{ color: GREY, fontSize: u(34) }}>{left ? 'Ends' : 'Ended'} {hm(q.ends_at as string)}</div>}</div><div style={{ fontSize: u(120), fontWeight: 600, lineHeight: 0.9, letterSpacing: '-.02em' }}>{time}</div></div>
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', minHeight: 0, padding: `0 ${u(72)}`, textAlign: 'center' }}>
+      {speaker ? <div className="in" key={speaker.id}><div style={{ color: PURPLE, fontSize: u(50), fontWeight: 600 }}>Your turn</div><Name name={speaker.name} />{speaker.session_label && <div style={{ color: GREY, fontSize: u(46), fontWeight: 500 }}>{speaker.session_label}</div>}</div>
+        : <div><div style={{ fontSize: u(130), fontWeight: 600, letterSpacing: '-.02em' }}>{next.length || !order.length ? 'Please wait' : 'Speaking is finished'}</div><div style={{ marginTop: u(8), color: GREY, fontSize: u(42) }}>{next.length ? 'Your name will be on this screen.' : order.length ? 'Thank you' : 'Speaking starts soon.'}</div></div>}
     </div>
-  );
-
-  return (
-    <div style={wrap}>
-      <style>{`
-        @keyframes examNameFlash { 0%{transform:scale(1);} 18%{transform:scale(1.06);} 40%{transform:scale(1);} }
-        @keyframes examGlow { 0%,100%{box-shadow:0 0 0 rgba(251,113,133,0);} 30%{box-shadow:0 0 60px rgba(251,113,133,0.55);} }
-        @keyframes examPulse { 0%,100%{opacity:1;} 50%{opacity:0.35;} }
-      `}</style>
-
-      {queue.display_mode === 'speaking' ? (
-        // ══════════════════════════════ SPEAKING VIEW ══════════════════════════════
-        <>
-          {/* Slim top bar: title · clock · small QR for latecomers */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px', flexShrink: 0 }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 'clamp(11px,1.1vw,15px)', letterSpacing: '0.05em', color: MUTE, textTransform: 'uppercase' }}>Speaking exam</div>
-              <div style={{ fontSize: 'clamp(18px,2vw,30px)', fontWeight: 600, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{queue.title}</div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'clamp(16px,2vw,32px)', flexShrink: 0 }}>
-              <div style={{ fontSize: 'clamp(28px,3.5vw,56px)', fontWeight: 600, color: '#fff', fontVariantNumeric: 'tabular-nums' }}>{clockStr}</div>
-              <div style={{ background: '#fff', borderRadius: '14px', padding: '8px', textAlign: 'center' }}>
-                <img src={qrSrc} alt="Scan to join" style={{ width: 'clamp(72px,8vw,124px)', height: 'clamp(72px,8vw,124px)', display: 'block' }} />
-                <div style={{ color: BG, fontSize: 'clamp(11px,1vw,16px)', fontWeight: 800, marginTop: '2px', letterSpacing: '2px' }}>{queue.code}</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Now speaking — the hero */}
-          <div style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', minHeight: 0 }}>
-            {nowSpeaking ? (
-              <div key={flashKey} style={{ animation: 'examNameFlash 0.9s ease-out', width: '100%' }}>
-                {/* SIZE DIALS — middle number in clamp(min, THIS, max) is the main one; raise it to grow text */}
-                <div style={{ fontSize: 'clamp(20px,2.4vw,38px)', letterSpacing: '0.15em', color: ROSE, fontWeight: 700, textTransform: 'uppercase', marginBottom: 'clamp(8px,1.5vh,24px)' }}>Now speaking</div>
-                <div style={{ fontSize: 'clamp(72px,14vw,260px)', fontWeight: 800, color: '#fff', lineHeight: 1, padding: '0 2vw' }}>{nowSpeaking.name}</div>
-                {nowSpeaking.session_label && <div style={{ fontSize: 'clamp(22px,2.4vw,42px)', color: MUTE, marginTop: 'clamp(8px,1.5vh,20px)' }}>{nowSpeaking.session_label}</div>}
-              </div>
-            ) : (
-              <div>
-                <div style={{ fontSize: 'clamp(56px,9vw,160px)', fontWeight: 800, color: '#fff', lineHeight: 1.05 }}>Get ready</div>
-                <div style={{ fontSize: 'clamp(22px,2.6vw,42px)', color: MUTE, marginTop: '16px' }}>The examiner will call the first student shortly.</div>
-              </div>
-            )}
-          </div>
-
-          {/* Next up */}
-          <div style={{ flexShrink: 0 }}>
-            <div style={{ fontSize: 'clamp(16px,1.7vw,28px)', color: MUTE, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 'clamp(10px,1.5vh,18px)', textAlign: 'center' }}>
-              {nextUp.length > 0 ? 'Next up' : 'No one else waiting'}
-            </div>
-            {nextUp.length > 0 && (
-              <div style={{ display: 'flex', gap: 'clamp(10px,1.2vw,20px)', justifyContent: 'center', flexWrap: 'wrap' }}>
-                {nextUp.map((e, i) => (
-                  <div key={e.id} style={{ display: 'flex', alignItems: 'center', gap: '12px', background: i === 0 ? 'rgba(251,113,133,0.16)' : 'rgba(255,255,255,0.06)', border: `1px solid ${i === 0 ? 'rgba(251,113,133,0.4)' : 'rgba(255,255,255,0.1)'}`, borderRadius: '16px', padding: 'clamp(10px,1.4vh,18px) clamp(16px,1.6vw,28px)' }}>
-                    <div style={{ width: 'clamp(40px,3.2vw,60px)', height: 'clamp(40px,3.2vw,60px)', borderRadius: '12px', background: i === 0 ? ROSE : 'rgba(255,255,255,0.12)', color: i === 0 ? BG : MUTE, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 'clamp(20px,2vw,32px)', flexShrink: 0 }}>{i + 1}</div>
-                    <div>
-                      <div style={{ fontSize: 'clamp(30px,3.2vw,56px)', fontWeight: 700, color: '#fff' }}>{e.name}</div>
-                      {e.session_label && <div style={{ fontSize: 'clamp(15px,1.4vw,24px)', color: MUTE }}>{e.session_label}</div>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </>
-      ) : (
-        // ══════════════════════════════ CLOCK VIEW ══════════════════════════════
-        <>
-          {/* Top bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '20px', flexShrink: 0 }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 'clamp(12px,1.2vw,18px)', letterSpacing: '0.05em', color: MUTE, textTransform: 'uppercase' }}>Summative examination</div>
-              <div style={{ fontSize: 'clamp(22px,2.4vw,40px)', fontWeight: 600, color: '#fff', marginTop: '4px' }}>{queue.title}</div>
-            </div>
-            {queue.examiner_name && (
-              <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                <div style={{ fontSize: 'clamp(12px,1.2vw,18px)', color: MUTE }}>Examiner</div>
-                <div style={{ fontSize: 'clamp(16px,1.6vw,26px)', fontWeight: 600, color: '#fff', marginTop: '4px' }}>{queue.examiner_name}</div>
-              </div>
-            )}
-          </div>
-
-          {/* Body: clock + QR */}
-          <div style={{ flexGrow: 1, display: 'grid', gridTemplateColumns: 'minmax(0,1.3fr) minmax(0,0.9fr)', gap: 'clamp(24px,3vw,56px)', alignItems: 'center', minHeight: 0 }}>
-            {/* Left: clock */}
-            <div>
-              <div style={{ fontSize: 'clamp(80px,17vw,300px)', fontWeight: 600, color: '#fff', lineHeight: 0.9, letterSpacing: '0.01em', fontVariantNumeric: 'tabular-nums' }}>
-                {clockStr}<span style={{ fontSize: '0.34em', color: MUTE, marginLeft: '0.12em' }}>{secStr}</span>
-              </div>
-              <div style={{ fontSize: 'clamp(18px,2.2vw,38px)', color: '#C7D2FE', marginTop: 'clamp(10px,1.6vh,22px)' }}>{dateStr}</div>
-
-              <div style={{ display: 'flex', gap: 'clamp(12px,1.4vw,20px)', marginTop: 'clamp(18px,2.6vh,40px)', flexWrap: 'wrap' }}>
-                {remainingStr && (
-                  <div style={{ background: 'rgba(129,140,248,0.14)', borderRadius: '16px', padding: 'clamp(12px,1.6vh,22px) clamp(16px,1.6vw,28px)' }}>
-                    <div style={{ fontSize: 'clamp(12px,1.1vw,17px)', color: MUTE }}>Time remaining</div>
-                    <div style={{ fontSize: 'clamp(28px,3.4vw,56px)', fontWeight: 700, color: remaining === 0 ? ROSE : '#fff', fontVariantNumeric: 'tabular-nums', marginTop: '2px' }}>{remaining === 0 ? "Time's up" : remainingStr}</div>
-                  </div>
-                )}
-                <div style={{ background: 'rgba(251,113,133,0.14)', borderRadius: '16px', padding: 'clamp(12px,1.6vh,22px) clamp(16px,1.6vw,28px)', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <span style={{ color: ROSE, display: 'flex' }}><IconPhoneOff size={36} /></span>
-                  <span style={{ fontSize: 'clamp(16px,1.7vw,28px)', fontWeight: 700, color: '#FECDD3' }}>Phones away</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Right: QR */}
-            <div style={{ background: '#fff', borderRadius: '24px', padding: 'clamp(18px,2vw,32px)', textAlign: 'center', justifySelf: 'center', maxWidth: '100%' }}>
-              <img src={qrSrc} alt="Scan to join the speaking queue" style={{ width: 'clamp(180px,22vw,420px)', height: 'clamp(180px,22vw,420px)', display: 'block', margin: '0 auto', maxWidth: '100%' }} />
-              <div style={{ fontSize: 'clamp(15px,1.5vw,24px)', fontWeight: 700, color: BG, marginTop: 'clamp(10px,1.4vh,18px)' }}>Scan to join the speaking queue</div>
-              <div style={{ fontSize: 'clamp(26px,3.2vw,58px)', color: '#4F46E5', marginTop: '6px', fontWeight: 800, letterSpacing: '4px', fontVariantNumeric: 'tabular-nums' }}>{queue.code}</div>
-              <div style={{ fontSize: 'clamp(13px,1.3vw,20px)', color: '#64748B', marginTop: '4px', fontWeight: 600 }}>or type this code at {origin.replace(/^https?:\/\//, '')}/exam</div>
-              <div style={{ fontSize: 'clamp(11px,1vw,15px)', color: '#64748B', marginTop: 'clamp(8px,1vh,12px)', borderTop: '1px solid #E2E8F0', paddingTop: 'clamp(8px,1vh,12px)' }}>{checkedIn} checked in</div>
-            </div>
-          </div>
-        </>
-      )}
-
-      {soundHint}
-    </div>
-  );
+    {(cards.length > 0 || open) && <div style={{ display: 'flex', gap: u(28), alignItems: 'stretch', padding: `${u(40)} ${u(72)}`, background: '#E4E3F8' }}>
+      {cards.map((e, i) => <div key={e.id} style={{ ...box, background: i ? '#fff' : PURPLE, color: i ? INK : '#fff' }}><div style={{ color: i ? GREY : '#fff', fontSize: u(30), fontWeight: i ? 400 : 500 }}>{['Next', 'Second', 'Third'][i]}</div><div style={{ fontSize: u(e.name.length > 17 ? 38 : 48), fontWeight: i ? 500 : 600, lineHeight: 1.1, overflowWrap: 'anywhere' }}>{e.name}</div></div>)}
+      {!cards.length && <div style={{ display: 'flex', flex: 1, alignItems: 'center', justifyContent: 'flex-end', color: GREY, fontSize: u(40), fontWeight: 500 }}>Arrived late? Scan to check in</div>}
+      {open && <div style={{ width: u(196), flex: 'none', marginLeft: 'auto', padding: `${u(18)} ${u(18)} ${u(10)}`, borderRadius: u(22), background: '#fff', textAlign: 'center' }}><img src={qr} alt="Scan to check in" style={{ display: 'block', width: u(150), height: u(150), margin: '0 auto' }} /><div style={{ marginTop: u(4), fontSize: u(26), fontWeight: 600, letterSpacing: u(2) }}>{q.code}</div></div>}</div>}
+    {hint}</>);
 };
