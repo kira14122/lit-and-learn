@@ -6,25 +6,30 @@ import type { PageText, PdfFile, Word } from './boardPdf';
 import { newId } from './boardStore';
 import type { Doc, Gap, Item, Rect } from './boardStore';
 
-export type Tool = 'type' | 'hl' | 'ul' | 'pen' | 'erase';
+export type Tool = 'hand' | 'type' | 'hl' | 'ul' | 'pen' | 'erase' | 'cover' | 'word';
 export type View = 'pdf' | 'blank';
 type TextItem = Extract<Item, { type: 'text' }>;
+type Cover = Extract<Item, { type: 'cover' }>;
+/** What the board asks the screen around it to show. */
+export interface Hooks { word: (w: string, at: DOMRect) => void; say: (t: string) => void }
 export const INK: [string, string][] = [['#1D4ED8', 'Blue'], ['#C81E1E', 'Red'], ['#08764F', 'Green'], ['#14182F', 'Black'], ['#7C2CC9', 'Purple'], ['#C2540A', 'Orange']];
 export const HL: [string, string][] = [['#FFE45C', 'Yellow'], ['#A8EFC0', 'Green'], ['#A9D8FF', 'Blue'], ['#FFBFDB', 'Pink'], ['#FFCB8A', 'Orange'], ['#D9CBFF', 'Purple']];
 export const SIZES = [12, 14, 17, 20, 24, 30, 38, 48, 60, 76];
 
-export interface Ui { tool: Tool; view: View; color: string; size: number; gap: boolean; pen: number; undo: boolean; redo: boolean; zoom: string }
-interface Page { key: string; kind: View; w: number; h: number; z: number; el: HTMLElement; sheet: HTMLElement; bg: HTMLElement; ink: SVGSVGElement; txt: HTMLElement; items: Item[]; text: PageText | null; near: boolean; drawn: number; stop: (() => void) | null; hint: HTMLElement | null }
+export interface Ui { tool: Tool; view: View; color: string; size: number; gap: boolean; pen: number; undo: boolean; redo: boolean; zoom: string; covers: number; closed: number }
+interface Page { key: string; kind: View; w: number; h: number; z: number; el: HTMLElement; sheet: HTMLElement; bg: HTMLElement; ink: SVGSVGElement; txt: HTMLElement; cov: HTMLElement; items: Item[]; text: PageText | null; near: boolean; drawn: number; stop: (() => void) | null; hint: HTMLElement | null }
 interface Edit { p: Page; t: TextItem; d: HTMLElement; isNew: boolean; old: string; c0: string; s0: number }
 type Snap = { pdf: Record<string, Item[]>; blank: { id: string; items: Item[] }[] };
 
 const mk = (tag: string, cls = '', parent?: Node): HTMLElement => { const e = document.createElement(tag); if (cls) e.className = cls; parent?.appendChild(e); return e; };
 const f1 = (n: number) => Math.round(n * 10) / 10;
 const inside = (r: Rect, x: number, y: number, m = 0) => x >= r.x - m && x <= r.x + r.w + m && y >= r.y - m && y <= r.y + r.h + m;
+/** The word itself, without the marks around it: “Studying,” → studying. */
+export const bare = (s: string): string => s.replace(/’/g, "'").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/'s$/i, '').toLowerCase();
 const EDGE = /^[.,;:!?()[\]{}"'“”‘’«»…]+|[.,;:!?()[\]{}"'“”‘’«»…]+$/g;
 
 export class Engine {
-  private host: HTMLElement; private pdf: PdfFile | null; private onUi: (u: Ui) => void; private onChange: () => void;
+  private host: HTMLElement; private pdf: PdfFile | null; private onUi: (u: Ui) => void; private onChange: () => void; private hooks: Hooks;
   private pages: Page[] = []; private undo: Snap[] = []; private redo: Snap[] = []; private edit: Edit | null = null;
   private tool: Tool = 'type'; private view: View; private dead = false; private last: Doc | null = null;
   private color: Record<'type' | 'hl' | 'ul' | 'pen', string> = { type: INK[0][0], hl: HL[0][0], ul: INK[1][0], pen: INK[1][0] };
@@ -32,8 +37,8 @@ export class Engine {
   private box: Record<View, HTMLElement>; private ro: ResizeObserver; private io: IntersectionObserver; private drawT = 0;
   private cv = document.createElement('canvas').getContext('2d')!;
 
-  constructor(host: HTMLElement, doc: Doc, pdf: PdfFile | null, onUi: (u: Ui) => void, onChange: () => void) {
-    this.host = host; this.pdf = pdf; this.onUi = onUi; this.onChange = onChange; this.view = doc.view;
+  constructor(host: HTMLElement, doc: Doc, pdf: PdfFile | null, onUi: (u: Ui) => void, onChange: () => void, hooks: Hooks) {
+    this.host = host; this.hooks = hooks; this.pdf = pdf; this.onUi = onUi; this.onChange = onChange; this.view = doc.view;
     host.textContent = '';
     this.box = { pdf: mk('div', 'bd-scroll', host), blank: mk('div', 'bd-scroll', host) };
     this.io = new IntersectionObserver(es => es.forEach(e => { const p = this.pages.find(q => q.el === e.target); if (p && this.view === 'pdf') { p.near = e.isIntersecting; void this.paper(p); } }), { root: this.box.pdf, rootMargin: '120% 0px' });
@@ -42,9 +47,10 @@ export class Engine {
     const more = mk('button', 'bd-btn bd-more', this.box.blank) as HTMLButtonElement; more.type = 'button'; more.textContent = 'Add a page';
     more.onclick = () => { this.commit(); this.push(); const p = this.add('blank', newId(), BLANK_W, BLANK_H, []); this.layout(); this.done(); p.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
     for (const v of ['pdf', 'blank'] as const) this.box[v].addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.zoom(e.deltaY < 0 ? 1.08 : 1 / 1.08); } }, { passive: false });
-    this.ro = new ResizeObserver(() => this.layout()); this.ro.observe(host);
+    for (const v of ['pdf', 'blank'] as const) this.box[v].addEventListener('pointerdown', e => this.pull(e, this.box[v]));
+    this.ro = new ResizeObserver(() => { this.layout(); this.of(this.view).forEach(p => this.drawCovers(p, p.items)); }); this.ro.observe(host);
     addEventListener('keydown', this.keys);
-    this.setView(this.view);
+    this.tidy(); this.setView(this.view);
     // The board's font may arrive a moment later. Then the answers are fitted again.
     void document.fonts?.load(`600 20px Figtree`).then(() => { if (!this.dead && !this.edit) this.pages.forEach(p => this.draw(p)); }).catch(() => {});
   }
@@ -67,11 +73,11 @@ export class Engine {
 
   // ── Buttons ───────────────────────────────────────────────────────────────
   private tell() {
-    const e = this.edit, k = this.tool === 'erase' ? 'type' : this.tool, i = this.size[this.view];
-    this.onUi({ tool: this.tool, view: this.view, color: e && k === 'type' ? e.t.color : this.color[k], size: e ? e.t.size : SIZES[i], gap: !!e?.t.g, pen: this.pen, undo: !!this.undo.length, redo: !!this.redo.length, zoom: this.zoomed[this.view] ? `${Math.round(this.z[this.view] * 100)}%` : 'Fit' });
+    const e = this.edit, k = this.tool in this.color ? this.tool as keyof typeof this.color : 'type', i = this.size[this.view], cs = this.of(this.view).flatMap(p => p.items.filter((t): t is Cover => t.type === 'cover'));
+    this.onUi({ tool: this.tool, view: this.view, color: e && k === 'type' ? e.t.color : this.color[k], size: e ? e.t.size : SIZES[i], gap: !!e?.t.g, pen: this.pen, undo: !!this.undo.length, redo: !!this.redo.length, zoom: this.zoomed[this.view] ? `${Math.round(this.z[this.view] * 100)}%` : 'Fit', covers: cs.length, closed: cs.filter(c => !c.open).length });
   }
-  setTool(t: Tool) { this.commit(); this.tool = t; this.host.dataset.tool = t; this.tell(); }
-  setColor(c: string) { if (this.tool !== 'erase') this.color[this.tool] = c; if (this.edit) { this.edit.t.color = c; this.edit.d.style.color = c; this.onChange(); } this.tell(); }
+  setTool(t: Tool) { this.commit(); this.pages.forEach(p => p.hint?.remove()); this.tool = t; this.host.dataset.tool = t; this.tell(); }
+  setColor(c: string) { if (this.tool in this.color) this.color[this.tool as keyof typeof this.color] = c; if (this.edit) { this.edit.t.color = c; this.edit.d.style.color = c; this.onChange(); } this.tell(); }
   setPen(w: number) { this.pen = w; this.tell(); }
   bigger(by: number) {
     const e = this.edit; if (e?.t.g) return;
@@ -79,7 +85,9 @@ export class Engine {
     if (e) { e.t.size = SIZES[i]; this.room(e.t, e.d.textContent || '', e.p); this.place(e.d, e.t, e.p); this.onChange(); } this.tell();
   }
   setView(v: View) {
-    const was = this.view; this.commit(); this.view = v; this.box.pdf.hidden = v !== 'pdf'; this.box.blank.hidden = v !== 'blank'; this.host.dataset.tool = this.tool; this.layout(); this.tell(); if (was !== v) this.onChange();
+    const was = this.view; this.commit(); this.view = v; this.box.pdf.hidden = v !== 'pdf'; this.box.blank.hidden = v !== 'blank'; this.host.dataset.tool = this.tool; this.layout();
+    // A cover takes its size from the text under it, and that is only known when the page is on the screen.
+    this.of(v).forEach(p => { if (p.items.some(t => t.type === 'cover')) this.draw(p); }); this.tell(); if (was !== v) this.onChange();
   }
   zoom(f: number) {
     const v = this.view, sc = this.box[v], old = this.z[v], mid = (sc.scrollTop + sc.clientHeight / 2) / old, side = (sc.scrollLeft + sc.clientWidth / 2) / old;
@@ -91,7 +99,9 @@ export class Engine {
   // A list of items is never changed, only replaced. So a step back is just the old lists.
   private snap(): Snap { return { pdf: Object.fromEntries(this.of('pdf').map(p => [p.key, p.items])), blank: this.of('blank').map(p => ({ id: p.key, items: p.items })) }; }
   private push() { this.undo.push(this.snap()); if (this.undo.length > 200) this.undo.shift(); this.redo = []; }
-  private done(p?: Page) { (p ? [p] : this.pages).forEach(q => this.draw(q)); this.onChange(); this.tell(); }
+  /** A cover goes away with the text it hides. */
+  private tidy() { for (const p of this.pages) if (p.items.some(t => t.type === 'cover' && t.of)) { const ids = new Set(p.items.map(t => t.id)), left = p.items.filter(t => t.type !== 'cover' || !t.of || ids.has(t.of)); if (left.length < p.items.length) p.items = left; } }
+  private done(p?: Page) { this.tidy(); (p ? [p] : this.pages).forEach(q => this.draw(q)); this.onChange(); this.tell(); }
   step(back: boolean) {
     this.commit(); const from = back ? this.undo : this.redo, to = back ? this.redo : this.undo, s = from.pop(); if (!s) return;
     to.push(this.snap()); this.of('pdf').forEach(p => { p.items = s.pdf[p.key] || []; });
@@ -100,6 +110,15 @@ export class Engine {
     this.layout(); this.done();
   }
   private keys = (e: KeyboardEvent) => {
+    // Enter shows the next answer, with every tool.
+    if (e.key === 'Enter' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !this.edit && !(e.target as HTMLElement).closest?.('input,textarea,select,button,a,[contenteditable],[role=dialog]') && !document.querySelector('.bd-menu, .bd-back') && this.covers().some(c => !c.t.open)) { e.preventDefault(); this.showNext(); return; }
+    const busy = this.edit || (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable],[role=dialog]') || document.querySelector('.bd-menu, .bd-back, .bd-word');
+    if (!busy && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Esc takes the Hand. The page keys and the arrows move the page, also from a clicker.
+      if (e.key === 'Escape') { if (this.tool !== 'hand') this.setTool('hand'); return; }
+      const sc = this.box[this.view], far = { PageDown: .85, PageUp: -.85, ArrowDown: .12, ArrowUp: -.12 }[e.key];
+      if (far) { e.preventDefault(); sc.scrollBy({ top: sc.clientHeight * far, behavior: Math.abs(far) > .5 && !e.repeat ? 'smooth' : 'auto' }); return; }
+    }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.target as HTMLElement).closest?.('input,textarea,[contenteditable]')) return;
     const k = e.key.toLowerCase(); if (k !== 'z' && k !== 'y') return;
     e.preventDefault(); this.step(!(k === 'y' || e.shiftKey));
@@ -109,7 +128,7 @@ export class Engine {
   private add(kind: View, key: string, w: number, h: number, items: Item[], at?: number): Page {
     const el = mk('div', 'bd-page'), sheet = mk('div', 'bd-sheet', el), bg = mk('div', 'bd-bg', sheet);
     const ink = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ink.setAttribute('class', 'bd-ink'); sheet.appendChild(ink);
-    const p: Page = { key, kind, w, h, z: 1, el, sheet, bg, ink, txt: mk('div', 'bd-txt', sheet), items, text: kind === 'blank' ? { words: [], gaps: [], scan: false } : null, near: false, drawn: 0, stop: null, hint: null };
+    const p: Page = { key, kind, w, h, z: 1, el, sheet, bg, ink, txt: mk('div', 'bd-txt', sheet), cov: mk('div', 'bd-cov', sheet), items, text: kind === 'blank' ? { words: [], gaps: [], scan: false } : null, near: false, drawn: 0, stop: null, hint: null };
     const same = this.of(kind), before = at === undefined ? null : same[at];
     if (before) { this.box[kind].insertBefore(el, before.el); this.pages.splice(this.pages.indexOf(before), 0, p); }
     else { const more = this.box[kind].querySelector('.bd-more'); this.box[kind].insertBefore(el, more); this.pages.push(p); }
@@ -151,7 +170,11 @@ export class Engine {
     p.txt.querySelectorAll('.bd-t').forEach(t => { const n = t.firstChild; if (n?.nodeType !== 3) return; for (const m of (n as Text).data.matchAll(/\S+/g)) { r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const b = r.getBoundingClientRect(); if (b.width) out.push({ s: m[0], x: (b.left - r0.left) / z, y: (b.top - r0.top) / z, w: b.width / z, h: b.height / z }); } });
     return out;
   }
-  private words(p: Page): Word[] { return [...(p.text?.words || []), ...this.typedWords(p)]; }
+  /** The words you can click. A word under a closed cover is not one of them, so it never shows by accident. */
+  private words(p: Page): Word[] {
+    const shut = p.items.filter((t): t is Cover => t.type === 'cover' && !t.open).map(c => this.spot(p, c)).filter(r => r !== null);
+    return [...(p.text?.words || []), ...this.typedWords(p)].filter(w => !shut.some(r => w.x + w.w > r.x + 2 && w.x < r.x + r.w - 2 && inside(r, r.x, w.y + w.h / 2)));
+  }
   private gapAt(p: Page, x: number, y: number) { return p.text?.gaps.find(g => x >= g.x - 3 && x <= g.x + g.w + 3 && y >= g.y - g.fs * 1.35 && y <= g.y + 6); }
   private answer(p: Page, g: Gap) { return p.items.find((t): t is TextItem => t.type === 'text' && !!t.g && Math.abs(t.g.y - g.y) < 7 && t.g.x < g.x + g.w * .7 && t.g.x + t.g.w > g.x + g.w * .3); }
   private nearest(ws: Word[], x: number, y: number) { let b = 0, d = Infinity; ws.forEach((w, i) => { const q = Math.max(w.x - x, 0, x - w.x - w.w) + Math.max(w.y - y, 0, y - w.y - w.h) * 8; if (q < d) { d = q; b = i; } }); return b; }
@@ -166,7 +189,7 @@ export class Engine {
   // ── Drawing ───────────────────────────────────────────────────────────────
   private svg(t: Item): string {
     if (t.type === 'pen') return `<path d="${penPath(t.pts)}" fill="none" stroke="${t.color}" stroke-width="${t.w}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    if (t.type === 'text') return '';
+    if (t.type === 'text' || t.type === 'cover' || !('rects' in t)) return '';
     return t.rects.map(r => t.type === 'hl' ? `<rect x="${f1(r.x - 2)}" y="${f1(r.y)}" width="${f1(r.w + 4)}" height="${f1(r.h)}" rx="3" fill="${t.color}"/>` : `<rect x="${f1(r.x)}" y="${f1(r.y + r.h - 1)}" width="${f1(r.w)}" height="2.6" rx="1.3" fill="${t.color}"/>`).join('');
   }
   private place(d: HTMLElement, t: TextItem, p: Page) {
@@ -179,8 +202,47 @@ export class Engine {
     p.ink.innerHTML = [...items].sort((a, b) => Number(b.type === 'hl') - Number(a.type === 'hl')).map(t => this.svg(t)).join('');
     p.txt.textContent = '';
     for (const t of items) if (t.type === 'text') { const d = mk('div', `bd-t${t.g ? ' g' : ''}`, p.txt); d.dataset.id = t.id; d.textContent = t.text; this.place(d, t, p); }
+    this.drawCovers(p, items);
     if (p.kind === 'blank') this.grow(p, this.reach(p, items));
   }
+  // ── Covers ────────────────────────────────────────────────────────────────
+  /** Where a cover is. A cover of a text follows that text. */
+  private spot(p: Page, c: Cover): Rect | null {
+    if (!c.of) return c; const d = p.txt.querySelector<HTMLElement>(`[data-id="${c.of}"]`); if (!d) return null;
+    const t = p.items.find(x => x.id === c.of), g = t?.type === 'text' ? t.g : undefined;
+    return g ? { x: g.x, y: g.y - g.fs * 1.3, w: Math.max(g.w, d.scrollWidth + 2), h: g.fs * 1.3 + 2 } : { x: d.offsetLeft - 4, y: d.offsetTop - 2, w: d.offsetWidth + 8, h: d.offsetHeight + 4 };
+  }
+  private drawCovers(p: Page, items: Item[]) {
+    p.cov.textContent = '';
+    // A cover takes its size from its text, so it is drawn again when the board appears or changes size.
+    if (this.dead) return; const typing = this.edit?.p === p ? this.edit.t.id : '';
+    for (const c of items) if (c.type === 'cover' && (!c.of || c.of !== typing)) { const r = this.spot(p, c); if (!r) continue; const d = mk('div', `bd-c${c.open ? ' open' : ''}`, p.cov); d.dataset.id = c.id; if (!c.open) d.title = 'Click to show'; Object.assign(d.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` }); }
+  }
+  /** The covers of this view, in reading order. */
+  private covers(): { p: Page; t: Cover; r: Rect }[] {
+    return this.of(this.view).flatMap(p => {
+      const all = p.items.filter((t): t is Cover => t.type === 'cover').map(t => ({ p, t, r: this.spot(p, t) || t })).sort((a, b) => a.r.y - b.r.y), rows: (typeof all)[] = [];
+      for (const c of all) { const row = rows[rows.length - 1]; if (row && c.r.y - row[0].r.y < 9) row.push(c); else rows.push([c]); }
+      return rows.flatMap(r => r.sort((a, b) => a.r.x - b.r.x));
+    });
+  }
+  private turn(p: Page, c: Cover, open: boolean) { this.push(); p.items = p.items.map(t => t.id === c.id ? { ...c, open } : t); this.done(p); }
+  /** Covers everything you typed on these pages, and closes the covers you opened. */
+  coverAll() {
+    this.commit(); const mine = this.of(this.view), can = mine.some(p => p.items.some(t => t.type === 'cover' ? t.open : t.type === 'text' && !p.items.some(c => c.type === 'cover' && c.of === t.id)));
+    if (!can) return this.hooks.say(mine.some(p => p.items.some(t => t.type === 'cover')) ? 'Everything is covered already' : 'Type the answers first. Or click a word, or drag a box over any part of the page');
+    this.push();
+    for (const p of mine) { const has = new Set(p.items.map(t => t.type === 'cover' ? t.of : '')); p.items = [...p.items.map(t => t.type === 'cover' && t.open ? { ...t, open: false } : t), ...p.items.filter(t => t.type === 'text' && !has.has(t.id)).map((t): Item => ({ id: newId(), type: 'cover', of: t.id, x: 0, y: 0, w: 0, h: 0, open: false }))]; }
+    this.done();
+  }
+  showNext() {
+    this.commit(); const n = this.covers().find(c => !c.t.open); if (!n) return;
+    this.turn(n.p, n.t, true);
+    const sc = this.box[this.view], s = n.p.sheet.getBoundingClientRect(), b = sc.getBoundingClientRect(), y = s.top + n.r.y * n.p.z, low = y + n.r.h * n.p.z;
+    if (y < b.top + 20 || low > b.bottom - 20) sc.scrollTo({ top: sc.scrollTop + y - b.top - sc.clientHeight * .35, behavior: 'smooth' });
+  }
+  showAll() { this.commit(); if (!this.covers().some(c => !c.t.open)) return; this.push(); for (const p of this.of(this.view)) if (p.items.some(t => t.type === 'cover' && !t.open)) p.items = p.items.map(t => t.type === 'cover' ? { ...t, open: true } : t); this.done(); }
+
   /** How far down a blank page is used. */
   private reach(p: Page, items: Item[]): number {
     if (!p.txt.offsetParent) return blankHeight(items);   // the page is not on the screen now
@@ -199,7 +261,10 @@ export class Engine {
   private open(p: Page, item: TextItem, isNew: boolean, ev?: PointerEvent) {
     this.commit(); const t = { ...item };
     let d = isNew ? null : p.txt.querySelector<HTMLElement>(`[data-id="${t.id}"]`); d ||= mk('div', `bd-t${t.g ? ' g' : ''}`, p.txt);
-    d.classList.add('ed'); d.contentEditable = 'true'; try { d.contentEditable = 'plaintext-only'; } catch { d.onpaste = e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData?.getData('text/plain') || ''); }; }
+    d.classList.add('ed');
+    // You can still change an answer under its cover. It is covered again when you finish.
+    if (p.items.some(c => c.type === 'cover' && c.of === t.id)) queueMicrotask(() => { if (this.edit?.t.id === t.id) this.drawCovers(p, p.items); });
+    d.contentEditable = 'true'; try { d.contentEditable = 'plaintext-only'; } catch { d.onpaste = e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData?.getData('text/plain') || ''); }; }
     // No spelling lines, corrections or suggestions from the browser on the TV.
     d.spellcheck = false; for (const [k, v] of [['writingsuggestions', 'false'], ['autocorrect', 'off'], ['autocapitalize', 'off'], ['data-gramm', 'false']]) d.setAttribute(k, v);
     d.setAttribute('role', 'textbox'); d.setAttribute('aria-label', t.g ? 'Answer' : 'Text');
@@ -244,9 +309,27 @@ export class Engine {
     this.openGap(q!, list[i]);
   }
 
+  // ── Hand ──────────────────────────────────────────────────────────────────
+  /** The Hand only moves the page. A click with it opens a cover, and changes nothing else. */
+  private pull(e: PointerEvent, sc: HTMLElement) {
+    if (this.tool !== 'hand' || e.button || (e.target as HTMLElement).closest('button')) return;
+    const b = sc.getBoundingClientRect(); if (e.clientX > b.left + sc.clientWidth || e.clientY > b.top + sc.clientHeight) return;   // the scroll bar
+    e.preventDefault(); const id = (e.target as HTMLElement).dataset?.id, x0 = e.clientX, y0 = e.clientY, left = sc.scrollLeft, top = sc.scrollTop; let moved = false;
+    try { sc.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
+    const m = (v: PointerEvent) => { if (v.pointerId !== e.pointerId) return; if (!moved && Math.hypot(v.clientX - x0, v.clientY - y0) < 5) return; moved = true; this.host.dataset.pull = ''; sc.scrollLeft = left + x0 - v.clientX; sc.scrollTop = top + y0 - v.clientY; };
+    const u = (v: PointerEvent) => {
+      if (v.pointerId !== e.pointerId) return; sc.removeEventListener('pointermove', m); sc.removeEventListener('pointerup', u); sc.removeEventListener('pointercancel', u); delete this.host.dataset.pull;
+      if (moved || v.type !== 'pointerup' || this.dead) return;
+      for (const p of this.pages) { const c = p.items.find((t): t is Cover => t.type === 'cover' && t.id === id && !t.open); if (c) return this.turn(p, c, true); }
+    };
+    sc.addEventListener('pointermove', m); sc.addEventListener('pointerup', u); sc.addEventListener('pointercancel', u);
+  }
+
   // ── Mouse ─────────────────────────────────────────────────────────────────
   private hover(e: PointerEvent, p: Page) {
-    p.hint?.remove(); if (this.tool !== 'type' || this.edit || e.buttons) return;
+    p.hint?.remove(); if (this.edit || e.buttons || (e.target as HTMLElement).classList.contains('bd-c')) return;
+    if (this.tool === 'word') { const w = this.words(p).find(q => inside(q, ...this.pt(e, p), 1)); if (w && bare(w.s)) { p.hint = mk('div', 'bd-hint', p.sheet); Object.assign(p.hint.style, { left: `${w.x - 2}px`, top: `${w.y}px`, width: `${w.w + 4}px`, height: `${w.h}px` }); } return; }
+    if (this.tool !== 'type') return;
     const g = this.gapAt(p, ...this.pt(e, p)); if (!g || this.answer(p, g)) return;
     p.hint = mk('div', 'bd-hint', p.sheet); Object.assign(p.hint.style, { left: `${g.x}px`, top: `${g.y - g.fs * 1.3}px`, width: `${g.w}px`, height: `${g.fs * 1.3}px` });
   }
@@ -257,9 +340,12 @@ export class Engine {
     s.addEventListener('pointermove', m); s.addEventListener('pointerup', u); s.addEventListener('pointercancel', u);
   }
   private down(e: PointerEvent, p: Page) {
-    if (e.button) return; p.hint?.remove(); const el = e.target as HTMLElement;
+    if (e.button || this.tool === 'hand') return; p.hint?.remove(); const el = e.target as HTMLElement;
     if (this.edit?.d.contains(el)) return;
     const [x, y] = this.pt(e, p), T = this.tool, id = el.dataset?.id;
+    // One click opens a cover, with every tool. The eraser takes it away.
+    const cover = T === 'erase' ? undefined : p.items.find((t): t is Cover => t.type === 'cover' && t.id === id);
+    if (cover) { e.preventDefault(); this.commit(); return this.turn(p, cover, !cover.open); }
     if (T === 'type') {
       const item = p.items.find((t): t is TextItem => t.type === 'text' && t.id === id);
       if (item) return this.grab(e, p, item, x, y);
@@ -274,6 +360,8 @@ export class Engine {
       return this.drag(e, p, (a, b) => { const l = pts[pts.length - 1]; if (Math.hypot(a - l[0], b - l[1]) < 1.2) return; pts.push([f1(a), f1(b)]); line.setAttribute('d', penPath(pts)); }, () => { this.push(); p.items = [...p.items, t]; this.done(p); });
     }
     if (T === 'erase') return this.rub(e, p, x, y);
+    if (T === 'cover') return this.hide(e, p, x, y, id);
+    if (T === 'word') return this.look(e, p, x, y);
     this.mark(e, p, T, x, y);
   }
   /** A text: click to change it, drag to move it. Highlighting on it moves too. */
@@ -298,22 +386,55 @@ export class Engine {
     this.drag(e, p, (a, b) => { if (Math.hypot(a - x, b - y) * p.z > 4) moved = true; if (moved) { cur = at(a, b); show(); } }, () => {
       if (!cur.length) return this.draw(p);
       const over = (r: Rect, q: Rect) => inside(r, q.x + q.w / 2, q.y + q.h / 2);
-      const hit = p.items.filter(t => t.type === T && t.rects.some(r => over(r, cur[0]))); this.push();
-      if (!moved && hit.length && hit[hit.length - 1].color === this.color[T]) p.items = p.items.filter(t => !hit.includes(t));   // a second click takes it away
+      const hit = p.items.filter((t): t is Extract<Item, { type: 'hl' | 'ul' }> => t.type === T && t.rects.some(r => over(r, cur[0]))); this.push();
+      if (!moved && hit.length && hit[hit.length - 1].color === this.color[T]) p.items = p.items.filter(t => !hit.some(h => h.id === t.id));   // a second click takes it away
       else p.items = [...p.items.filter(t => !(t.type === T && t.rects.every(q => cur.some(r => over(r, q))))), { id: newId(), type: T, rects: cur, color: this.color[T] }];
       this.done(p);
     });
   }
+  /** Drag a box to cover a part of the page, or click a word or a text you typed to cover it. */
+  private hide(e: PointerEvent, p: Page, x: number, y: number, id?: string) {
+    const c = mk('div', 'bd-c draft', p.cov); let r: Rect | null = null; c.hidden = true;
+    this.drag(e, p, (a, b) => {
+      a = Math.max(0, Math.min(p.w, a)); b = Math.max(0, Math.min(p.h, b)); r = { x: f1(Math.min(a, x)), y: f1(Math.min(b, y)), w: f1(Math.abs(a - x)), h: f1(Math.abs(b - y)) };
+      c.hidden = false; Object.assign(c.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+    }, () => {
+      const add = (n: Partial<Cover>) => { this.push(); p.items = [...p.items, { id: newId(), type: 'cover', x: 0, y: 0, w: 0, h: 0, open: false, ...n }]; this.done(p); };
+      if (r && r.w > 8 && r.h > 8) return add(r);
+      const t = p.items.find(q => q.type === 'text' && q.id === id); c.remove();
+      if (t) { const old = p.items.find((q): q is Cover => q.type === 'cover' && q.of === t.id); if (old) this.turn(p, old, false); else add({ of: t.id }); return; }
+      const w = this.words(p).find(q => inside(q, x, y, 2)), b = w && this.lines([w])[0];
+      if (b) add({ x: b.x - 3, y: b.y - 1, w: b.w + 6, h: b.h + 2 }); else this.hooks.say(p.text?.scan ? 'This page is a picture. Drag a box to cover a part of it' : 'Click a word to cover it, or drag a box');
+    });
+  }
+  /** Click a word, or drag over a few words, to look them up. */
+  private look(e: PointerEvent, p: Page, x: number, y: number) {
+    const ws = this.words(p), first = ws.length ? this.nearest(ws, x, y) : -1;
+    if (first < 0 || !inside(ws[first], x, y, 8)) { e.preventDefault(); this.hooks.say(p.text?.scan ? 'This page is a picture, so its words cannot be clicked' : 'Click a word to look it up'); return; }
+    let part = [ws[first]];
+    const show = () => { this.draw(p); p.ink.insertAdjacentHTML('beforeend', this.svg({ id: '', type: 'hl', rects: this.lines(part), color: '#D5D3F8' })); };
+    show(); this.drag(e, p, (a, b) => { const n = this.nearest(ws, a, b); part = ws.slice(Math.min(first, n), Math.max(first, n) + 1).slice(0, 8); show(); }, () => {
+      const s = part.map(w => w.s).join(' ').replace(/[.,;:!?()[\]{}"“”«»…]+(?=\s|$)|(^|\s)[()[\]{}"“”‘«»…]+/g, '$1').replace(/\s+/g, ' '), word = bare(s); this.draw(p); if (!word) return;
+      const l = this.lines(part), q = l[l.length - 1], r = p.sheet.getBoundingClientRect(), z = r.width / p.w;
+      this.hooks.word(word, new DOMRect(r.left + q.x * z, r.top + q.y * z, q.w * z, q.h * z));
+    });
+  }
   private rub(e: PointerEvent, p: Page, x: number, y: number) {
-    const start = p.items; let now = start, lx = x, ly = y;
+    const start = p.items, safe: Rect[] = []; let now = start, lx = x, ly = y;
     const touch = (t: Item, a: number, b: number): boolean => {
       if (t.type === 'text') { const el = p.txt.querySelector<HTMLElement>(`[data-id="${t.id}"]`); return !!el && inside({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }, a, b); }
+      if (t.type === 'cover') { const r = this.spot(p, t); return !!r && inside(r, a, b); }
       if (t.type !== 'pen') return t.rects.some(r => inside(r, a, b));
       return t.pts.some((q, i) => { const o = t.pts[i - 1] || q, L = (q[0] - o[0]) ** 2 + (q[1] - o[1]) ** 2, k = L ? Math.max(0, Math.min(1, ((a - o[0]) * (q[0] - o[0]) + (b - o[1]) * (q[1] - o[1])) / L)) : 0; return Math.hypot(a - o[0] - k * (q[0] - o[0]), b - o[1] - k * (q[1] - o[1])) < 8 + t.w / 2; });
     };
     const go = (a: number, b: number) => {   // also between two quick mouse positions
       const n = Math.max(1, Math.ceil(Math.hypot(a - lx, b - ly) / 6)); let left = now;
-      for (let i = 1; i <= n; i++) left = left.filter(t => !touch(t, lx + (a - lx) * i / n, ly + (b - ly) * i / n));
+      for (let i = 1; i <= n; i++) {
+        const u = lx + (a - lx) * i / n, v = ly + (b - ly) * i / n, shut = left.filter((t): t is Cover => t.type === 'cover' && !t.open && touch(t, u, v));
+        // Rubbing out a closed cover takes only the cover. What it hides stays.
+        if (shut.length) { shut.forEach(c => { const r = this.spot(p, c); if (r) safe.push({ x: r.x, y: r.y, w: r.w, h: r.h }); }); left = left.filter(t => !shut.includes(t as Cover)); }
+        else if (!safe.some(r => inside(r, u, v, 3))) left = left.filter(t => !touch(t, u, v));
+      }
       lx = a; ly = b; if (left.length !== now.length) { now = left; const h = p.h; this.draw(p, now); if (p.h !== h) this.grow(p, h); }
     };
     go(x, y); this.drag(e, p, go, () => { if (now !== start) { this.push(); p.items = now; this.done(p); } });

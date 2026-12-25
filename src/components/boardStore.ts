@@ -10,9 +10,13 @@ export interface Gap { x: number; y: number; w: number; fs: number }
 export type Item =
   | { id: string; type: 'text'; x: number; y: number; size: number; color: string; text: string; g?: Gap }
   | { id: string; type: 'hl' | 'ul'; rects: Rect[]; color: string }
-  | { id: string; type: 'pen'; pts: [number, number][]; w: number; color: string };
+  | { id: string; type: 'pen'; pts: [number, number][]; w: number; color: string }
+  /** Hides an answer (of = the text it hides) or any part of the page. open = it is showing now. */
+  | { id: string; type: 'cover'; x: number; y: number; w: number; h: number; of?: string; open: boolean };
 export interface BlankPage { id: string; items: Item[] }
-export interface Doc { v: 1; view: 'pdf' | 'blank'; pdf: Record<string, Item[]>; blank: BlankPage[] }
+/** Today's word list of a board. */
+export interface Words { level: string; list: string[] }
+export interface Doc { v: 1; view: 'pdf' | 'blank'; pdf: Record<string, Item[]>; blank: BlankPage[]; words?: Words }
 export interface PdfRef { sha: string; name: string }
 export interface Board { id: string; name: string; pdf: PdfRef | null; doc: Doc; rev: number }
 export interface BoardRow { id: string; name: string; pdf: PdfRef | null; updated_at: string; waiting?: boolean;
@@ -27,6 +31,7 @@ const readDoc = (d: any): Doc => d?.kind === 'lesson' ? d : ({
   v: 1, view: d?.view === 'blank' ? 'blank' : 'pdf',
   pdf: d?.pdf && typeof d.pdf === 'object' ? d.pdf : {},
   blank: Array.isArray(d?.blank) && d.blank.length ? d.blank : [{ id: newId(), items: [] }],
+  ...(Array.isArray(d?.words?.list) ? { words: { level: String(d.words.level || 'B1'), list: d.words.list.filter((w: unknown) => typeof w === 'string') } } : {}),
 });
 
 export type GetToken = () => Promise<string | null>;

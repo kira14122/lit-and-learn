@@ -142,10 +142,12 @@ const linesOf = (t: Extract<Item, { type: 'text' }>, width: number): { s: string
   box.remove(); return out;
 };
 const paint = async (items: Item[], w: number, h: number, layer: 'ink' | 'text'): Promise<Uint8Array | null> => {
-  const mine = items.filter(t => (t.type === 'text') === (layer === 'text')); if (!mine.length) return null;
+  // Covers are only for the class. The saved PDF shows everything.
+  const mine = items.filter(t => t.type !== 'cover' && (t.type === 'text') === (layer === 'text')); if (!mine.length) return null;
   const k = Math.min(3, 4000 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
   const g = c.getContext('2d')!; g.scale(c.width / w, c.height / h);
   for (const t of [...mine].sort((a, b) => Number(b.type === 'hl') - Number(a.type === 'hl'))) {
+    if (t.type === 'cover') continue;
     g.fillStyle = g.strokeStyle = t.color;
     if (t.type === 'hl') for (const r of t.rects) { g.beginPath(); g.roundRect(r.x - 2, r.y, r.w + 4, r.h, 3); g.fill(); }
     else if (t.type === 'ul') for (const r of t.rects) g.fillRect(r.x, r.y + r.h - 1, r.w, 2.6);
@@ -175,7 +177,7 @@ export const makePdf = async (name: string, doc: Doc, data: ArrayBuffer | null, 
     }
   }
   out ||= await PDFDocument.create();
-  const blanks = doc.blank.filter(b => b.items.length);
+  const blanks = doc.blank.filter(b => b.items.some(t => t.type !== 'cover'));
   for (const b of blanks) {
     const h = blankHeight(b.items), page = out.addPage([792, 612]), k = Math.min(744 / BLANK_W, 564 / h), size = { x: (792 - BLANK_W * k) / 2, y: 588 - h * k, width: BLANK_W * k, height: h * k };
     for (const layer of ['ink', 'text'] as const) { const png = await paint(b.items, BLANK_W, h, layer); if (png) page.drawImage(await out.embedPng(png), size); }
@@ -187,5 +189,6 @@ export const makePdf = async (name: string, doc: Doc, data: ArrayBuffer | null, 
 /** A blank page grows when you write past its end. */
 export const blankHeight = (items: Item[]): number => Math.ceil(Math.max(BLANK_H, ...items.map(t => {
   if (t.type === 'text') return Math.max(t.y, ...linesOf(t, BLANK_W).map(l => l.y + l.size * LINE)) + 24;
+  if (t.type === 'cover') return t.of ? 0 : t.y + t.h + 24;
   return (t.type === 'pen' ? t.pts.reduce((m, p) => Math.max(m, p[1]), 0) : t.rects.reduce((m, r) => Math.max(m, r.y + r.h), 0)) + 24;
 })));
