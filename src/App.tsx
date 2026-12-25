@@ -128,7 +128,7 @@ export default function App() {
 
 function LitAndLearnMain() {
   const { userId, getToken, isLoaded } = useAuth(); 
-  const { user } = useUser(); 
+  const { user, isLoaded: isUserLoaded } = useUser(); 
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -1009,7 +1009,10 @@ function LitAndLearnMain() {
 
                     {/* --- ROUTE: ADMIN DASHBOARD --- */}
                     <Route path="/admin" element={
-                      isTeacherAdmin ? <TeacherDashboard /> : <Navigate to="/" />
+                      // After a refresh, wait until the sign-in has loaded. Deciding
+                      // earlier sent the teacher to the home page every time.
+                      !isUserLoaded ? <p style={{ textAlign: 'center', color: '#64748B', fontSize: '1.1rem' }}>Loading…</p>
+                      : isTeacherAdmin ? <TeacherDashboard /> : <Navigate to="/" />
                     } />
 
 

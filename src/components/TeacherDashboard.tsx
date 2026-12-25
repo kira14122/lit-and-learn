@@ -25,14 +25,20 @@ const IconLibrary   = () => (<svg width="24" height="24" viewBox="0 0 24 24" fil
 // The Old Portal. When you no longer need it, change true to false.
 const SHOW_OLD_PORTAL: boolean = false;
 
+// The dashboard opens on the tab you used last, also after you refresh the page.
+type Tab = 'inbox'|'grading'|'flow'|'arena'|'studio'|'exam'|'attendance'|'library';
+const TAB_KEY = 'll_admin_tab';
+const TABS: Tab[] = ['inbox','flow','arena','studio','exam','attendance','library',...(SHOW_OLD_PORTAL?['grading' as Tab]:[])];
+const lastTab = (): Tab => { try { const t = localStorage.getItem(TAB_KEY) as Tab; return TABS.includes(t) ? t : 'inbox'; } catch { return 'inbox'; } };
+
 export const TeacherDashboard: React.FC = () => {
   const { getToken } = useAuth();
 
   // ── Core UI ───────────────────────────────────────────────────────────────
-  const [adminTab, setAdminTab] = useState<'inbox'|'grading'|'flow'|'arena'|'studio'|'exam'|'attendance'|'library'>('inbox');
+  const [adminTab, setAdminTab] = useState<Tab>(lastTab);
   // The current portal reads the grades again after the new page has been used.
   const [portalKey, setPortalKey] = useState(0);
-  const openTab = (tab: typeof adminTab) => { if (adminTab === 'flow' && tab !== 'flow') setPortalKey(k => k + 1); setAdminTab(tab); };
+  const openTab = (tab: typeof adminTab) => { if (adminTab === 'flow' && tab !== 'flow') setPortalKey(k => k + 1); setAdminTab(tab); try { localStorage.setItem(TAB_KEY, tab); } catch { /* it opens on the Inbox next time */ } };
   const [toastMessage, setToastMessage] = useState<{text:string,type:'success'|'error'}|null>(null);
   const toastTimer = useRef<any>(null);
   const showToast = (text:string, type:'success'|'error') => { clearTimeout(toastTimer.current); setToastMessage({text,type}); toastTimer.current=setTimeout(()=>setToastMessage(null),type==='error'?8000:4000); };
