@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { client, urlFor } from './sanityClient';
 import { VocabVault } from './components/VocabVault';
@@ -24,6 +24,9 @@ import { EligibilityPage } from './components/EligibilityPage';
 import LitLearnLogo, { SerifAmp } from './components/LitLearnLogo';
 import { SignedIn, SignedOut, SignInButton, UserButton, useAuth, useUser } from '@clerk/clerk-react'; 
 import { getSupabaseClient } from './supabaseClient'; 
+
+// The teaching board is only downloaded when you open it, so students never wait for it.
+const BoardPage = lazy(() => import('./components/BoardPage'));
 
 // --- BOOK REVIEW VOCABULARY GATING ---
 // The global `dictionary` holds every word in Sanity, so a review left to match
@@ -137,6 +140,7 @@ function LitAndLearnMain() {
   const isDisplayRoute = location.pathname.startsWith('/display');
   const isPlayRoute = location.pathname.startsWith('/play');
   const isExamRoute = location.pathname.startsWith('/exam');
+  const isBoardRoute = location.pathname.startsWith('/board');
   const isTeacherAdmin = user?.primaryEmailAddress?.emailAddress === 'kira14122@gmail.com';
 
   const currentTabName = useMemo(() => {
@@ -574,7 +578,13 @@ function LitAndLearnMain() {
         }
       `}</style>
 
-      {isCheckInRoute ? (
+      {isBoardRoute ? (
+        // The teaching board: a page of its own for the classroom TV. It checks
+        // the sign-in itself, and shows nothing from the site or the dashboard.
+        <Suspense fallback={<div style={{ minHeight: '100vh', background: '#ffffff' }} />}>
+          <BoardPage />
+        </Suspense>
+      ) : isCheckInRoute ? (
         <Routes>
           <Route path="/checkin" element={<CheckInPage />} />
         </Routes>
