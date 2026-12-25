@@ -7,6 +7,7 @@ import {
   PERIODS, SKILLS, classSheet, clock, downloadCsv, dropDraft, hours, inOrder, isMakeup, isOpen, keepDraft, lastPlace, longDay, makeupSheet, missingOf, must, openSheet, perSkill,
   readDraft, readMark, same, saveMarks, sectionsOf, settled, sheetSections, tidy, totalOf, type Draft, type Entry, type Exam,
 } from './examHelpers';
+import { SendToGrading, readSent } from './ExamSend';
 import { Dialog, Icon, Menu, Question, type Ask, type Toast } from './examUi';
 
 type Tab = 'checkin' | 'speaking' | 'scores';
@@ -238,20 +239,25 @@ const Timer: React.FC = () => {
 
 // ── Scores and sheet ────────────────────────────────────────────────────────
 const TERM = 'll_exam_term';
-const Scores: React.FC<Shared & { onOpen: (id: string) => void }> = ({ q, list, toast, onOpen }) => {
+const Scores: React.FC<Shared & { onOpen: (id: string) => void }> = ({ q, list, db, toast, onOpen }) => {
+  const [sending, setSending] = useState(false), [sent, setSent] = useState(() => readSent(q.id));
+  const full = list.filter(e => e.status !== 'no_show' && totalOf(e) !== null), gone = full.filter(e => sent && sent.scores[e.id] !== undefined), changed = gone.filter(e => sent?.scores[e.id] !== totalOf(e)), allSent = !!gone.length && gone.length === full.length && !changed.length;
   const here = list.filter(e => e.status !== 'no_show'), miss = here.filter(e => missingOf(e).length), pages = sheetSections(q, list).length;
   const [term, setTerm] = useState(() => { try { return localStorage.getItem(TERM) || ''; } catch { return ''; } });
   const html = useMemo(() => classSheet(q, list, term, false), [q, list, term]);
   const names = miss.map(e => e.name);
   return (
     <div className="em-fin">
-      <div><div className="em-inhead"><h1>Speaking scores</h1><button type="button" className="gf-btn small" disabled={!list.length} onClick={() => downloadCsv(q, list)}>Download for Excel</button></div>
+      <div><div className="em-inhead"><h1>Speaking scores</h1><button type="button" className="gf-btn small" disabled={!list.length} onClick={() => downloadCsv(q, list)}>Download for Excel</button><button type="button" className={`gf-btn small ${allSent ? '' : 'main'}`} disabled={miss.length === here.length} onClick={() => setSending(true)}>{allSent ? 'Send again' : 'Send to Grading'}</button></div>
+        {sent && gone.length > 0 && <div className="em-sent" role="status"><Icon name="check" /><span><b>{gone.length === full.length ? (full.length === 1 ? 'The score was sent to Grading' : `All ${full.length} scores were sent to Grading`) : `${gone.length} of ${full.length} scores were sent to Grading`}</b><br />{sent.test}, {sent.cls.level}, {sent.term}</span></div>}
+        {changed.length > 0 && <div className="em-warn" style={{ marginBottom: 8 }}><span>Changed after you sent {changed.length === 1 ? 'it' : 'them'}: {changed.map(e => e.name).join(', ')}</span></div>}
         {miss.length > 0 && <div className="em-warn"><span>{names.length > 3 ? `${names.length} students have` : `${names.join(' and ')} ${names.length === 1 ? 'has' : 'have'}`} no full score yet.</span></div>}
         {!here.length ? <p className="em-none">The scores appear here when students have checked in.</p> : <table className="em-table scores"><thead><tr><th style={{ width: '29%' }}>Student</th><th style={{ width: '15%' }}>Section</th>{SKILLS.map(s => <th key={s.key} className="r">{s.short}</th>)}<th className="r" style={{ width: '10%' }}>Total</th></tr></thead>
           <tbody>{here.map(e => { const t = totalOf(e); return <tr key={e.id} onClick={() => onOpen(e.id)}><td><button type="button" className="who">{e.name}</button></td><td>{(e.session_label || '').replace(/^Section /, '')}</td>{SKILLS.map(s => <td key={s.key} className="r">{e[s.key] === null ? '–' : tidy(Number(e[s.key]))}</td>)}<td className="r">{t === null ? <span className="miss">Add</span> : <b style={{ fontWeight: 700 }}>{tidy(t)}</b>}</td></tr>; })}</tbody></table>}</div>
       <div className="em-sheet"><h2>Sign-in sheet</h2><label className="em-term">Term<input className="gf-in" value={term} maxLength={40} placeholder="Winter 2027" onChange={e => { setTerm(e.target.value); try { localStorage.setItem(TERM, e.target.value); } catch { /* only this time */ } }} /></label>
         <div className="em-paper"><iframe title="The sign-in sheet" srcDoc={html} tabIndex={-1} /></div><p>{pages === 1 ? 'One section' : `${pages} sections, each on its own page`}</p>
-        <button type="button" className="gf-btn main" disabled={!list.length && !q.roster?.length} onClick={() => { if (!openSheet(classSheet(q, list, term, true))) toast('The browser blocked the sheet. Allow pop-ups for this site, then try again.', 'error'); }}>Print the sheet</button></div>
+        <button type="button" className="gf-btn" disabled={!list.length && !q.roster?.length} onClick={() => { if (!openSheet(classSheet(q, list, term, true))) toast('The browser blocked the sheet. Allow pop-ups for this site, then try again.', 'error'); }}>Print the sheet</button></div>
+      {sending && <SendToGrading q={q} list={list} db={db} toast={toast} onClose={() => setSending(false)} onSent={setSent} />}
     </div>
   );
 };

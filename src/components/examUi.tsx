@@ -20,11 +20,12 @@ export const useDb = () => {
 
 const PATHS: Record<string, React.ReactNode> = {
   back: <path d="m15 18-6-6 6-6" />, close: <path d="M6 6l12 12M18 6 6 18" />,
+  check: <path d="M20 6 9 17l-5-5" />,
   more: <><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></>,
 };
 export const Icon: React.FC<{ name: string; size?: number }> = ({ name, size = 18 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{PATHS[name]}</svg>;
 
-export const Dialog: React.FC<{ label: string; onClose: () => void; children: React.ReactNode }> = ({ label, onClose, children }) => {
+export const Dialog: React.FC<{ label: string; onClose: () => void; wide?: boolean; children: React.ReactNode }> = ({ label, onClose, wide, children }) => {
   const ref = useRef<HTMLDivElement>(null), close = useRef(onClose); close.current = onClose;
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null, el = ref.current;
@@ -39,7 +40,7 @@ export const Dialog: React.FC<{ label: string; onClose: () => void; children: Re
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('keydown', key); before?.focus?.(); };
   }, []);
-  return <div className="gf-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><div className="gf-dlg" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref} style={{ outline: 'none', maxHeight: '92vh', overflowY: 'auto' }}>{children}</div></div>;
+  return <div className="gf-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><div className="gf-dlg" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref} style={{ outline: 'none', maxHeight: '92vh', overflowY: 'auto', ...(wide ? { width: 'min(900px,100%)' } : {}) }}>{children}</div></div>;
 };
 
 export interface Ask { title: string; text?: string; yes: string; no?: string; red?: boolean; onYes: () => void }
@@ -100,6 +101,8 @@ export const EXAM_CSS = `
 
 .em-form { flex: 1; display: grid; grid-template-columns: 500px minmax(0,1fr); } .em-form > div { display: flex; flex-direction: column; min-width: 0; padding: 30px 38px; } .em-form > div + div { border-left: 1px solid #E8EBF2; } .em-form .set { gap: 22px; } .em-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 7px; } .em-pick button { height: 48px; border: 1px solid #CDD2E0; border-radius: 10px; background: #fff; color: #14182F; font-size: 16px; font-weight: 600; } .em-pick button:hover:not(:disabled) { background: #F6F7FB; } .em-pick button[aria-pressed=true] { border-color: #4338CA; background: #4338CA; color: #fff; opacity: 1; } .em-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .em-out { display: flex; align-items: center; gap: 10px; margin-top: 7px; } .em-out .em-pick { display: flex; margin: 0; } .em-out .em-pick button { width: 76px; }
 .em-secs { flex: 1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; } .em-secs label { display: flex; flex-direction: column; min-height: 330px; cursor: default; } .em-secs label > span { display: flex; align-items: center; justify-content: space-between; min-height: 32px; } .em-secs label b { font-weight: 600; } .em-secs textarea { flex: 1; width: 100%; padding: 11px 15px; border: 1px solid #CDD2E0; border-radius: 10px; background: #fff; color: #14182F; font-size: 16px; font-weight: 500; line-height: 1.7; resize: none; }
+.em-sent { display: flex; align-items: center; gap: 13px; margin-bottom: 8px; padding: 10px 16px; border-radius: 12px; background: #E8F7F0; color: #08764F; font-size: 15px; } .em-sent svg { flex: none; } .em-sent b { font-size: 16px; font-weight: 600; }
+.em-sendtop { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; margin: 4px 0 18px; } .em-sendlist { max-height: 46vh; overflow-y: auto; border: 1px solid #E1E4ED; border-radius: 12px; } .em-sendlist .em-table thead th { position: sticky; top: 0; z-index: 1; background: #FBFBFD; } .em-sendlist select.gf-in { height: 40px; margin: 0; font-size: 15px; } .em-sendlist td { height: 54px; } .em-sendlist .st { padding-left: 18px; color: #565D78; font-size: 15px; } .em-sendlist .ok { color: #08764F; } .em-sendlist .warn { color: #7A4A00; } .em-sendlist .bad { color: #B42318; } .em-hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .em-toast { position: fixed; top: 24px; left: 50%; z-index: 9998; transform: translateX(-50%); max-width: min(720px,92vw); padding: 15px 28px; border-radius: 14px; background: #08764F; color: #fff; font-size: 17px; font-weight: 600; box-shadow: 0 14px 34px -8px rgba(20,24,47,.45); } .em-toast.error { background: #B42318; }
 @media (max-width: 1240px) { .em-speak { grid-template-columns: 240px minmax(0,1fr) 240px; } .em-mid { padding: 22px 24px; } .em-side { padding: 22px 18px; } .em-check { grid-template-columns: 310px minmax(0,1fr); } .em-qr { padding: 24px 20px; } .em-fin { grid-template-columns: minmax(0,1fr) 380px; } .em-fin > div { padding: 22px 17px; } .em-form { grid-template-columns: 430px minmax(0,1fr); } .em-form > div { padding: 26px 26px; } }
 `;
