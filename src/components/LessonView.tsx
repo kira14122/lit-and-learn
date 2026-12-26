@@ -2,6 +2,7 @@
 // One grammar lesson on the TV. Next goes through it step by step. Edit changes everything in it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BoardIcon } from './boardUi';
+import { Timer } from './boardExtras';
 import { loadLesson, newId, ownLesson, Saver } from './boardStore';
 import type { Board, GetToken, Loaded, SaveState } from './boardStore';
 import { copyOf, LESSONS, PICTURES, readLesson } from './lessonData';
@@ -16,7 +17,7 @@ const Add: React.FC<{ on: () => void; children: React.ReactNode }> = ({ on, chil
 const pieces = (t: string) => t.split(/\s+/).filter(Boolean).flatMap(w => w.split('|').filter(Boolean).map((p, i) => ({ w: p, j: i > 0 })));
 /** Which stages have something in them. */
 const full = (d: LessonDoc) => [d.ctx.pics.length || d.ctx.intro, d.uses.length, d.quiz.items.length, d.form.rows.length, plain(d.pron.text).trim(), d.prac.items.length || d.prac.ask].map(Boolean);
-const useSteps = (u?: Use): number => !u ? 0 : u.kind === 'compare' ? 2 + (u.foot.some(Boolean) ? 1 : 0) : u.kind === 'sentences' ? Math.max(0, u.ex.length * 2 - 1) : 8;
+const stepsOf = (u?: Use): number => !u ? 0 : u.kind === 'compare' ? 2 + (u.foot.some(Boolean) ? 1 : 0) : u.kind === 'sentences' ? Math.max(0, u.ex.length * 2 - 1) : 8;
 const questions = (u: Use, mk: number): QA[] => u.kind === 'line' ? u.ex[mk]?.q || u.q : [];
 
 interface Props {
@@ -86,7 +87,7 @@ export const LessonView: React.FC<Props> = ({ id, fresh, startEdit, getToken, sa
   const d = work?.doc, has = d ? full(d) : [], visible = STAGES.map((_, i) => i).filter(i => edit || has[i]);
   const stage = visible.includes(pos.stage) ? pos.stage : visible[0] ?? 0, use = Math.min(pos.use, Math.max(0, (d?.uses.length || 1) - 1)), U = d?.uses[use];
   const mk = U?.kind === 'line' ? Math.min(pos.mk, Math.max(0, U.ex.length - 1)) : 0, quiz = Math.min(pos.quiz, Math.max(0, (d?.quiz.items.length || 1) - 1)), step = pos.step;
-  const lineMax = (u?: Use) => u?.kind === 'line' ? 2 + Math.max(u.q.length, ...u.ex.map(e => e.q?.length || 0)) * 2 : useSteps(u);
+  const lineMax = (u?: Use) => u?.kind === 'line' ? 2 + Math.max(u.q.length, ...u.ex.map(e => e.q?.length || 0)) * 2 : stepsOf(u);
   const max = (s: number, u = use) => !d ? 0 : s === 0 ? Math.max(0, d.ctx.pics.length - (d.ctx.task ? 0 : 1)) : s === 1 ? lineMax(d.uses[u]) : s === 3 ? d.form.rows.length + d.form.notes.length : s === 4 ? 2 + d.pron.back.length + (d.pron.ends.length ? 1 : 0) : 0;
   const enter = (s: number, u = 0, end = false) => setPos({ stage: s, use: u, step: end ? max(s, u) : 0, mk: 0, quiz: end && s === 2 && d ? d.quiz.items.length - 1 : 0, shown: end });
   const go = (n: 1 | -1) => {
@@ -193,7 +194,7 @@ export const LessonView: React.FC<Props> = ({ id, fresh, startEdit, getToken, sa
         {ready && (edit ? <input className="bd-name" aria-label="Lesson name" value={work.name} maxLength={120} autoComplete="off" spellCheck={false} onChange={e => { remember(); put({ name: e.target.value, doc: cur.current!.doc }); }} /> : <h2>{work.name}</h2>)}
         {ready && state && (edit || (state !== 'saved' && state !== 'saving')) && <span role="status" title={SAID[state]} className={`bd-saved${state === 'saved' || state === 'saving' ? '' : ' warn'}`}>{SAID[state]}</span>}</div>
       {ready && visible.length > 1 && <div className="ls-seg" role="group" aria-label="Stages" style={{ flexWrap: 'nowrap', overflowX: 'auto', justifyContent: 'flex-start' }}>{visible.map(s => <button key={s} type="button" aria-pressed={s === stage} onClick={() => enter(s)}>{STAGES[s]}</button>)}</div>}
-      <div className="r">{ready && !edit && <button type="button" className="bd-tb" onClick={() => setEdit(true)} title="Edit this lesson" aria-label="Edit"><LessonIcon name="edit" /></button>}<button type="button" className="bd-tb" onClick={fullScreen} title="Full screen (F11)" aria-label="Full screen"><BoardIcon name="full" /></button><button type="button" className="bd-tb" onClick={() => setMenu(m => !m)} aria-expanded={menu} title="More" aria-label="More"><BoardIcon name="menu" /></button></div>
+      <div className="r">{ready && !edit && <button type="button" className="bd-tb" onClick={() => setEdit(true)} title="Edit this lesson" aria-label="Edit"><LessonIcon name="edit" /></button>}<Timer /><button type="button" className="bd-tb" onClick={fullScreen} title="Full screen (F11)" aria-label="Full screen"><BoardIcon name="full" /></button><button type="button" className="bd-tb" onClick={() => setMenu(m => !m)} aria-expanded={menu} title="More" aria-label="More"><BoardIcon name="menu" /></button></div>
     </header>
     {menu && <><div style={{ position: 'absolute', inset: 0, zIndex: 29 }} onClick={() => setMenu(false)} /><div className="bd-menu" onClick={() => setMenu(false)}>
       {ready && !edit && <button type="button" onClick={() => setEdit(true)}><LessonIcon name="edit" />Edit this lesson</button>}{ready && !edit && open.size > 0 && <button type="button" onClick={() => setOpen(new Set())}><BoardIcon name="undo" />Hide the answers again</button>}<button type="button" onClick={onLeave}><LessonIcon name="lesson" />Open another lesson</button><hr /><button type="button" onClick={onSignOut}><BoardIcon name="out" />Sign out</button></div></>}

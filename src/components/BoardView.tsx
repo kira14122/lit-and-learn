@@ -2,17 +2,18 @@
 // One open board: the bar at the top, the tools on the left and the pages.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BoardIcon } from './boardUi';
+import { Feedback, Timer } from './boardExtras';
 import { Engine, HL, INK } from './boardEngine';
 import type { Tool, Ui, View } from './boardEngine';
 import { makePdf, PdfFile } from './boardPdf';
 import { loadBoard, readPdf, Saver } from './boardStore';
-import type { Board, Doc, GetToken, Loaded, PdfRef, SaveState, Words } from './boardStore';
+import type { Board, Doc, GetToken, Heard, Loaded, PdfRef, SaveState, Words } from './boardStore';
 
 const TOOLS: [Tool, string][] = [['hand', 'Hand'], ['type', 'Type'], ['hl', 'Highlight'], ['ul', 'Underline'], ['pen', 'Pen'], ['erase', 'Eraser'], ['cover', 'Cover'], ['word', 'Look up']];
 const SAID: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving…', offline: 'No internet. Kept on this computer', waiting: 'Not sent yet. Kept on this computer', danger: 'Not saved yet. Keep this page open' };
 // No suggestions from the browser on the TV.
 const QUIET = { writingsuggestions: 'false', 'data-gramm': 'false' } as Record<string, string>;
-const START: Ui = { tool: 'type', view: 'pdf', color: INK[0][0], size: 20, gap: false, pen: 3, undo: false, redo: false, zoom: 'Fit', covers: 0, closed: 0 };
+const START: Ui = { tool: 'type', view: 'pdf', color: INK[0][0], size: 20, gap: false, pen: 3, undo: false, redo: false, zoom: { pdf: 'Fit', blank: 'Fit' }, covers: 0, closed: 0 };
 const LEVELS = ['A2', 'B1', 'B2', 'C1'];
 // The dictionary's own search. It also finds forms like "went" and "studying".
 const cambridge = (w: string) => `https://dictionary.cambridge.org/search/direct/?datasetsearch=english&q=${encodeURIComponent(w.trim().toLowerCase())}`;
@@ -30,6 +31,7 @@ interface Props {
 export const BoardView: React.FC<Props> = ({ id, fresh, getToken, say, onLeave, onSignOut, onMoved, hold, addPdf }) => {
   const host = useRef<HTMLDivElement>(null), engine = useRef<Engine | null>(null), saver = useRef<Saver | null>(null), file = useRef<PdfFile | null>(null), nameRef = useRef('');
   const board = useRef<Board | null>(null), wordsRef = useRef<Words>({ level: 'B1', list: [] });
+  const heardRef = useRef<Heard[]>([]), [heard, setHeard] = useState<Heard[]>([]), [fb, setFb] = useState(false), [hearing, setHearing] = useState('');   // hearing: a sentence you did not finish yet
   const [words, setWords] = useState<Words>(wordsRef.current), [side, setSide] = useState(false), [look, setLook] = useState<{ w: string; x: number; y: number } | null>(null), [typed, setTyped] = useState(''), list = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(fresh?.name || ''), [pdf, setPdf] = useState<PdfRef | null>(fresh?.pdf || null), [ui, setUi] = useState<Ui>({ ...START, view: fresh?.doc.view || 'pdf' });
   const [state, setState] = useState<SaveState>('saved'), [menu, setMenu] = useState(false), [busy, setBusy] = useState(''), [phase, setPhase] = useState<'loading' | 'ready' | 'gone' | 'failed'>('loading'), [turn, setTurn] = useState(0);
@@ -37,7 +39,8 @@ export const BoardView: React.FC<Props> = ({ id, fresh, getToken, say, onLeave, 
   const token = useCallback<GetToken>(() => props.current.getToken(), []);
   const freshRef = useRef<Loaded | null>(fresh && { board: fresh, waiting: false, fileSent: false, mine: [] });
 
-  const withWords = (d: Doc): Doc => wordsRef.current.list.length ? { ...d, words: wordsRef.current } : d;
+  const withWords = (d: Doc): Doc => ({ ...d, ...(wordsRef.current.list.length ? { words: wordsRef.current } : {}), ...(heardRef.current.length ? { heard: heardRef.current } : {}) });
+  const saveHeard = (r: Heard[]) => { heardRef.current = r; setHeard(r); saver.current?.changed(); };
   const saveWords = (w: Words) => { wordsRef.current = w; setWords(w); saver.current?.changed(); };
   const addWord = (v: string): void => { const w = v.trim().replace(/\s+/g, ' ').slice(0, 80); if (!w || wordsRef.current.list.some(x => same(x, w))) return; saveWords({ ...wordsRef.current, list: [...wordsRef.current.list, w] }); requestAnimationFrame(() => list.current?.scrollTo(0, 1e6)); };
 
@@ -50,7 +53,7 @@ export const BoardView: React.FC<Props> = ({ id, fresh, getToken, say, onLeave, 
         if (off) return;
         const b = got.board; let pf: PdfFile | null = null;
         if (b.pdf) { pf = await PdfFile.open(await readPdf(token, b.pdf)); if (off) { pf.close(); return; } }
-        board.current = b; file.current = pf; nameRef.current = b.name; setName(b.name); setPdf(b.pdf); wordsRef.current = b.doc.words || { level: lastLevel(), list: [] }; setWords(wordsRef.current); setLook(null);
+        board.current = b; file.current = pf; nameRef.current = b.name; setName(b.name); setPdf(b.pdf); wordsRef.current = b.doc.words || { level: lastLevel(), list: [] }; setWords(wordsRef.current); setLook(null); heardRef.current = b.doc.heard || []; setHeard(heardRef.current);
         const s = new Saver(got, token, {
           onState: v => { if (!off) setState(v); },
           onCopy: c => { if (off) return; nameRef.current = c.name; setName(c.name); freshRef.current = null; props.current.onMoved(c.id); props.current.say('This board was also changed on another computer. Your version is now a copy.'); },
@@ -92,7 +95,7 @@ export const BoardView: React.FC<Props> = ({ id, fresh, getToken, say, onLeave, 
   const rename = (v: string) => { setName(v); nameRef.current = v; saver.current?.changed(); };
   const usePdf = (ref: PdfRef) => {
     const s = saver.current, e = engine.current; if (!s || !e) return;
-    e.commit(); const doc = { ...withWords(e.getDoc()), view: 'pdf' as View };
+    e.commit(); const was = e.getDoc(), doc = { ...withWords(was), view: (was.view === 'both' ? 'both' : 'pdf') as View };
     // The board opens again with its PDF. Your blank pages stay.
     setPhase('loading'); s.read = () => ({ name: nameRef.current, pdf: ref, doc }); s.changed(true);
     void s.handOver().then(got => { freshRef.current = got; setTurn(t => t + 1); });
@@ -114,14 +117,14 @@ export const BoardView: React.FC<Props> = ({ id, fresh, getToken, say, onLeave, 
       <div className="l"><button type="button" className="bd-tb" onClick={onLeave} title="All boards"><BoardIcon name="back" /><span className="lb">Boards</span></button>
         {ready && <input className="bd-name" aria-label="Board name" value={name} maxLength={120} autoComplete="off" spellCheck={false} {...QUIET} onChange={e => rename(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />}
         {ready && <span role="status" title={SAID[state]} className={`bd-saved${state === 'saved' || state === 'saving' ? '' : ' warn'}`}>{SAID[state]}</span>}</div>
-      {ready && <div className="bd-views" role="group" aria-label="View">{([['pdf', 'PDF'], ['blank', 'Blank page']] as [View, string][]).map(([v, l]) => <button key={v} type="button" aria-pressed={ui.view === v} onClick={() => E.current?.setView(v)}>{l}</button>)}</div>}
-      <div className="r">{ready && <button type="button" className="bd-tb" title="Today's word list" aria-label="Word list" aria-expanded={side} onClick={() => setSide(s => !s)}><BoardIcon name="list" /><span className="lb">Word list</span>{words.list.length > 0 && <span className="bd-count">{words.list.length}</span>}</button>}<button type="button" className="bd-tb" onClick={full} title="Full screen (F11)" aria-label="Full screen"><BoardIcon name="full" /></button><button type="button" className="bd-tb" onClick={() => setMenu(m => !m)} aria-expanded={menu} title="More" aria-label="More"><BoardIcon name="menu" /></button></div>
+      {ready && <div className="bd-views" role="group" aria-label="View">{([['pdf', 'PDF'], ['blank', 'Blank page'], ['both', 'Side by side']] as [View, string][]).map(([v, l]) => <button key={v} type="button" aria-pressed={!fb && ui.view === v} onClick={() => { setFb(false); E.current?.setView(v); }}>{l}</button>)}<button type="button" aria-pressed={fb} onClick={() => { E.current?.commit(); setLook(null); setFb(true); }}>Feedback</button></div>}
+      <div className="r">{ready && <button type="button" className="bd-tb" title="Today's word list" aria-label="Word list" aria-expanded={side} onClick={() => setSide(s => !s)}><BoardIcon name="list" /><span className="lb">Word list</span>{words.list.length > 0 && <span className="bd-count">{words.list.length}</span>}</button>}<Timer /><button type="button" className="bd-tb" onClick={full} title="Full screen (F11)" aria-label="Full screen"><BoardIcon name="full" /></button><button type="button" className="bd-tb" onClick={() => setMenu(m => !m)} aria-expanded={menu} title="More" aria-label="More"><BoardIcon name="menu" /></button></div>
     </header>
     {menu && <><div style={{ position: 'absolute', inset: 0, zIndex: 29 }} onClick={() => setMenu(false)} /><div className="bd-menu" onClick={() => setMenu(false)}>
       {ready && <button type="button" onClick={savePdf}><BoardIcon name="save" />Save as PDF</button>}<button type="button" onClick={onLeave}><BoardIcon name="pdf" />Open another board</button><hr /><button type="button" onClick={onSignOut}><BoardIcon name="out" />Sign out</button></div></>}
     <div className="bd-work">
       {/* The tools never take the cursor out of the text you are typing. */}
-      <nav className="bd-rail" aria-label="Tools" hidden={!ready} onMouseDown={e => e.preventDefault()}>
+      <nav className="bd-rail" aria-label="Tools" hidden={!ready || fb} onMouseDown={e => e.preventDefault()}>
         {TOOLS.map(([k, l]) => <button key={k} type="button" className="bd-tool" aria-pressed={tool === k} onClick={() => E.current?.setTool(k)}><BoardIcon name={k} />{l}</button>)}
         <hr /><div className="bd-undo"><button type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!ui.undo} onClick={() => E.current?.step(true)}><BoardIcon name="undo" /></button><button type="button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={!ui.redo} onClick={() => E.current?.step(false)}><BoardIcon name="redo" /></button></div>
         {tool === 'cover' && <><hr /><div className="bd-acts"><button type="button" onClick={() => E.current?.coverAll()}>Cover answers</button><button type="button" className="main" disabled={!ui.closed} title="Show next (Enter)" onClick={() => E.current?.showNext()}>Show next</button><button type="button" disabled={!ui.closed} onClick={() => E.current?.showAll()}>Show all</button></div></>}
@@ -129,13 +132,14 @@ export const BoardView: React.FC<Props> = ({ id, fresh, getToken, say, onLeave, 
         {tool === 'type' && !ui.gap && <div className="bd-size"><button type="button" aria-label="Smaller text" style={{ fontSize: 14 }} onClick={() => E.current?.bigger(-1)}>A−</button><button type="button" aria-label="Bigger text" style={{ fontSize: 20 }} onClick={() => E.current?.bigger(1)}>A+</button><span>Size {ui.size}</span></div>}
         {tool === 'pen' && <div className="bd-size">{([[3, 'Thin'], [7, 'Thick']] as [number, string][]).map(([w, l]) => <button key={w} type="button" style={{ fontSize: 13 }} aria-pressed={ui.pen === w} onClick={() => E.current?.setPen(w)}>{l}</button>)}</div>}
       </nav>
-      <div className="bd-stage">
-        <div ref={host} className="bd-host" data-tool="type" hidden={!ready || (ui.view === 'pdf' && !pdf)} />
-        {ready && ui.view === 'pdf' && !pdf && <div className="bd-none"><h2>No PDF on this board yet</h2><div><button type="button" className="bd-btn main" onClick={() => addPdf('library', usePdf)}>From My Library</button><button type="button" className="bd-btn" onClick={() => addPdf('computer', usePdf)}>From this computer</button></div></div>}
+      {ready && fb && <Feedback rows={heard} onRows={saveHeard} typed={hearing} setTyped={setHearing} />}
+      <div className="bd-stage" hidden={ready && fb}>
+        <div ref={host} className="bd-host" data-tool="type" hidden={!ready || (ui.view !== 'blank' && !pdf)} />
+        {ready && ui.view !== 'blank' && !pdf && <div className="bd-none"><h2>No PDF on this board yet</h2><div><button type="button" className="bd-btn main" onClick={() => addPdf('library', usePdf)}>From My Library</button><button type="button" className="bd-btn" onClick={() => addPdf('computer', usePdf)}>From this computer</button></div></div>}
         {phase === 'loading' && <div className="bd-none bd-grey">Opening the board…</div>}
         {phase === 'gone' && <div className="bd-none"><h2>This board is empty or was deleted</h2><div><button type="button" className="bd-btn main" onClick={onLeave}>All boards</button></div></div>}
         {phase === 'failed' && <div className="bd-none"><h2>The board did not open</h2><p className="bd-grey" style={{ marginTop: 8 }}>Nothing is lost. Check the internet and try again.</p><div><button type="button" className="bd-btn main" onClick={() => setTurn(t => t + 1)}>Try again</button><button type="button" className="bd-btn" onClick={onLeave}>All boards</button></div></div>}
-        {ready && (ui.view === 'blank' || pdf) && <div className="bd-zoom" onMouseDown={e => e.preventDefault()}><button type="button" aria-label="Zoom out" onClick={() => E.current?.zoom(1 / 1.15)}>−</button><button type="button" className="z" title="Fit to the screen" onClick={() => E.current?.zoom(0)}>{ui.zoom}</button><button type="button" aria-label="Zoom in" onClick={() => E.current?.zoom(1.15)}>+</button></div>}
+        {ready && (ui.view === 'blank' || pdf) && (['pdf', 'blank'] as const).filter(v => ui.view === 'both' || ui.view === v).map(v => <div key={v} className="bd-zoom" style={ui.view === 'both' && v === 'pdf' ? { right: 'calc(50% + 24px)' } : undefined} onMouseDown={e => e.preventDefault()}><button type="button" aria-label="Zoom out" onClick={() => E.current?.zoom(1 / 1.15, v)}>−</button><button type="button" className="z" title="Fit to the screen" onClick={() => E.current?.zoom(0, v)}>{ui.zoom[v]}</button><button type="button" aria-label="Zoom in" onClick={() => E.current?.zoom(1.15, v)}>+</button></div>)}
       </div>
       {ready && side && <aside className="bd-side" aria-label="Word list">
         <header><h2>Today’s words</h2><button type="button" className="bd-sq" aria-label="Close word list" onClick={() => setSide(false)}><BoardIcon name="close" /></button></header>

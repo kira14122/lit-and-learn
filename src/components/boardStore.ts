@@ -8,7 +8,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Gap { x: number; y: number; w: number; fs: number }
 export type Item =
-  | { id: string; type: 'text'; x: number; y: number; size: number; color: string; text: string; g?: Gap }
+  | { id: string; type: 'text'; x: number; y: number; size: number; color: string; text: string; g?: Gap;
+      /** Words with their own color: from, to, color. The rest has the color of the text. */ tint?: [number, number, string][] }
   | { id: string; type: 'hl' | 'ul'; rects: Rect[]; color: string }
   | { id: string; type: 'pen'; pts: [number, number][]; w: number; color: string }
   /** Hides an answer (of = the text it hides) or any part of the page. open = it is showing now. */
@@ -16,7 +17,9 @@ export type Item =
 export interface BlankPage { id: string; items: Item[] }
 /** Today's word list of a board. */
 export interface Words { level: string; list: string[] }
-export interface Doc { v: 1; view: 'pdf' | 'blank'; pdf: Record<string, Item[]>; blank: BlankPage[]; words?: Words }
+/** A sentence you heard in class, and its correction. No names. */
+export interface Heard { a: string; b: string; open: boolean }
+export interface Doc { v: 1; view: 'pdf' | 'blank' | 'both'; pdf: Record<string, Item[]>; blank: BlankPage[]; words?: Words; heard?: Heard[] }
 export interface PdfRef { sha: string; name: string }
 export interface Board { id: string; name: string; pdf: PdfRef | null; doc: Doc; rev: number }
 export interface BoardRow { id: string; name: string; pdf: PdfRef | null; updated_at: string; waiting?: boolean;
@@ -28,10 +31,11 @@ export const newId = (): string => crypto.randomUUID();
 export const emptyDoc = (view: 'pdf' | 'blank'): Doc => ({ v: 1, view, pdf: {}, blank: [{ id: newId(), items: [] }] });
 /** Reads a saved board safely, also one from an older version. */
 const readDoc = (d: any): Doc => d?.kind === 'lesson' ? d : ({
-  v: 1, view: d?.view === 'blank' ? 'blank' : 'pdf',
+  v: 1, view: d?.view === 'blank' || d?.view === 'both' ? d.view : 'pdf',
   pdf: d?.pdf && typeof d.pdf === 'object' ? d.pdf : {},
   blank: Array.isArray(d?.blank) && d.blank.length ? d.blank : [{ id: newId(), items: [] }],
   ...(Array.isArray(d?.words?.list) ? { words: { level: String(d.words.level || 'B1'), list: d.words.list.filter((w: unknown) => typeof w === 'string') } } : {}),
+  ...(Array.isArray(d?.heard) ? { heard: d.heard.filter((h: any) => typeof h?.a === 'string').map((h: any) => ({ a: h.a, b: typeof h.b === 'string' ? h.b : '', open: !!h.open })) } : {}),
 });
 
 export type GetToken = () => Promise<string | null>;

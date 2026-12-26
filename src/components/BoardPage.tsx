@@ -45,7 +45,9 @@ const Boards: React.FC = () => {
   const hold = useRef<(() => Promise<boolean>) | null>(null), timer = useRef(0);
   const say = useCallback((t: string) => { setToast(t); clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(''), 4500); }, []);
 
-  const load = useCallback(async () => { try { setRows(await listBoards(token)); setFailed(false); } catch (e) { console.error('Boards:', e); setFailed(true); } }, [token]);
+  const asked = useRef(0);
+  // Only the newest answer counts. A slow old one never comes over it.
+  const load = useCallback(async () => { const n = ++asked.current; try { const all = await listBoards(token); if (n === asked.current) { setRows(all); setFailed(false); } } catch (e) { console.error('Boards:', e); if (n === asked.current) setFailed(true); } }, [token]);
   // The address decides what is open, so Back, Forward and Refresh work as usual.
   useEffect(() => { setOpen(o => id ? (o?.id === id ? o : { key: id, id, fresh: null }) : null); }, [id]);
   useEffect(() => { setLesson(o => lid && lid !== 'all' ? (o?.id === lid ? o : { key: lid, id: lid, fresh: null, edit: false }) : null); }, [lid]);
@@ -65,7 +67,7 @@ const Boards: React.FC = () => {
   const startLesson = (name: string, doc: LessonDoc, edit = true) => { const b: Board = { id: newId(), name, pdf: null, doc: doc as any, rev: 0 }; setLesson({ key: b.id, id: b.id, fresh: b, edit }); setParams({ l: b.id }); };
   const copyLesson = async (name: string, at: string) => {
     const own = LESSONS.find(l => l.key === at); setBusy('Copying…');
-    try { const { base: _, ...doc } = copyOf(own ? own.doc : readLesson((await loadLesson(token, at)).board.doc)); startLesson(`${name} (my copy)`, doc); }
+    try { const doc = copyOf(own ? own.doc : readLesson((await loadLesson(token, at)).board.doc)); delete doc.base; startLesson(`${name} (my copy)`, doc); }
     catch (e) { console.error('Lesson, copy:', e); say('Not copied. Check the internet and try again'); }
     setBusy('');
   };
@@ -96,7 +98,7 @@ const Boards: React.FC = () => {
       if (hold.current && !await hold.current()) { setLeaving(true); return; }
       if (await waitingBoards()) { setBusy('Saving…'); await sendWaiting(token).catch(() => {}); setBusy(''); if (await waitingBoards()) { setLeaving(true); return; } }
     }
-    setLeaving(false); setBusy('Signing out…'); setOpen(null); setLesson(null); setParams({}, { replace: true });
+    setLeaving(false); setBusy('Signing out…'); asked.current++; setOpen(null); setLesson(null); setParams({}, { replace: true });
     await cleanComputer(); forgetPdfs();
     try { await clerk.signOut({ redirectUrl: '/board' }); } catch (e) { console.error('Sign out:', e); setBusy(''); say('Not signed out. Check the internet and try again'); }
   };

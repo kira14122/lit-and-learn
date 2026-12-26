@@ -1,13 +1,14 @@
 // boardEngine.ts
 // The pages of the teaching board: typing, gaps, highlighting, underlining, pen,
 // eraser, undo and zoom. BoardView draws the buttons around it.
-import { blankHeight, BLANK_H, BLANK_W, FONT, fitSize, penPath } from './boardPdf';
+import { blankHeight, BLANK_H, BLANK_W, colorsOf, FONT, fitSize, penPath } from './boardPdf';
 import type { PageText, PdfFile, Word } from './boardPdf';
 import { newId } from './boardStore';
 import type { Doc, Gap, Item, Rect } from './boardStore';
 
 export type Tool = 'hand' | 'type' | 'hl' | 'ul' | 'pen' | 'erase' | 'cover' | 'word';
-export type View = 'pdf' | 'blank';
+type Pane = 'pdf' | 'blank';
+export type View = Pane | 'both';
 type TextItem = Extract<Item, { type: 'text' }>;
 type Cover = Extract<Item, { type: 'cover' }>;
 /** What the board asks the screen around it to show. */
@@ -16,9 +17,11 @@ export const INK: [string, string][] = [['#1D4ED8', 'Blue'], ['#C81E1E', 'Red'],
 export const HL: [string, string][] = [['#FFE45C', 'Yellow'], ['#A8EFC0', 'Green'], ['#A9D8FF', 'Blue'], ['#FFBFDB', 'Pink'], ['#FFCB8A', 'Orange'], ['#D9CBFF', 'Purple']];
 export const SIZES = [12, 14, 17, 20, 24, 30, 38, 48, 60, 76];
 
-export interface Ui { tool: Tool; view: View; color: string; size: number; gap: boolean; pen: number; undo: boolean; redo: boolean; zoom: string; covers: number; closed: number }
-interface Page { key: string; kind: View; w: number; h: number; z: number; el: HTMLElement; sheet: HTMLElement; bg: HTMLElement; ink: SVGSVGElement; txt: HTMLElement; cov: HTMLElement; items: Item[]; text: PageText | null; near: boolean; drawn: number; stop: (() => void) | null; hint: HTMLElement | null }
-interface Edit { p: Page; t: TextItem; d: HTMLElement; isNew: boolean; old: string; c0: string; s0: number }
+export interface Ui { tool: Tool; view: View; color: string; size: number; gap: boolean; pen: number; undo: boolean; redo: boolean; zoom: Record<Pane, string>; covers: number; closed: number }
+interface Page { key: string; kind: Pane; w: number; h: number; z: number; el: HTMLElement; sheet: HTMLElement; bg: HTMLElement; ink: SVGSVGElement; txt: HTMLElement; cov: HTMLElement; items: Item[]; text: PageText | null; near: boolean; drawn: number; stop: (() => void) | null; hint: HTMLElement | null }
+/** A text while you type: its letters, the color of each letter, and the selection. */
+interface Typing { text: string; c: string[]; a: number; b: number }
+interface Edit { p: Page; t: TextItem; d: HTMLElement; isNew: boolean; old: string; s0: number; back: Typing[]; fore: Typing[]; now: Typing; when: number; next: { color: string; at: number } | null }
 type Snap = { pdf: Record<string, Item[]>; blank: { id: string; items: Item[] }[] };
 
 const mk = (tag: string, cls = '', parent?: Node): HTMLElement => { const e = document.createElement(tag); if (cls) e.className = cls; parent?.appendChild(e); return e; };
@@ -28,69 +31,153 @@ const inside = (r: Rect, x: number, y: number, m = 0) => x >= r.x - m && x <= r.
 export const bare = (s: string): string => s.replace(/’/g, "'").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/'s$/i, '').toLowerCase();
 const EDGE = /^[.,;:!?()[\]{}"'“”‘’«»…]+|[.,;:!?()[\]{}"'“”‘’«»…]+$/g;
 
+// ── Letters and colors in a text field ──────────────────────────────────────
+const isBr = (n: Node) => n.nodeName === 'BR';
+/** All letters in a text field, in order, with their color. */
+const letters = (d: HTMLElement, base: string): { text: string; c: string[] } => {
+  let text = ''; const c: string[] = [];
+  const add = (s: string, color: string) => { text += s; for (let i = 0; i < s.length; i++) c.push(color); };
+  const go = (n: Node, color: string) => n.childNodes.forEach(k => {
+    if (k.nodeType === 3) add((k as Text).data.replace(/\u00a0/g, ' ').replace(/\r/g, ''), color);
+    else if (isBr(k)) add('\n', color);
+    else { if (/^(DIV|P)$/.test(k.nodeName) && text && !text.endsWith('\n')) add('\n', color); go(k, (k as HTMLElement).dataset?.c || color); }
+  });
+  go(d, base); return { text, c };
+};
+/** Puts letters with their colors in a text field. */
+const fill = (d: HTMLElement, text: string, c: string[], base: string) => {
+  d.textContent = '';
+  for (let a = 0, b = 0; a < text.length; a = b) {
+    while (b < text.length && c[b] === c[a]) b++;
+    const n = document.createTextNode(text.slice(a, b)); if (c[a] === base) { d.appendChild(n); continue; }
+    const s = document.createElement('span'); s.dataset.c = c[a]; s.style.color = c[a]; s.dataset.s = s.style.color; s.appendChild(n); d.appendChild(s);
+  }
+};
+/** The number of letters before a place in a text field, and the other way round. */
+const before = (d: HTMLElement, node: Node, off: number): number => {
+  let n = 0, found = false;
+  const go = (k: Node) => {
+    if (found) return;
+    if (k === node && k.nodeType === 3) { n += off; found = true; return; }
+    if (k.nodeType === 3) { n += (k as Text).data.length; return; }
+    if (isBr(k)) { if (k === node) { found = true; return; } n++; return; }
+    const kids = [...k.childNodes]; for (let i = 0; i < kids.length; i++) { if (k === node && i === off) { found = true; return; } go(kids[i]); if (found) return; }
+    if (k === node) found = true;
+  };
+  go(d); return n;
+};
+const placeOf = (d: HTMLElement, at: number): [Node, number] => {
+  const w = document.createTreeWalker(d, NodeFilter.SHOW_ALL, { acceptNode: n => n.nodeType === 3 || isBr(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP }); let left = at, last: Text | null = null;
+  for (let n = w.nextNode(); n; n = w.nextNode()) { if (isBr(n)) { if (!left) return [n.parentNode!, [...n.parentNode!.childNodes].indexOf(n as ChildNode)]; left--; last = null; continue; } const t = n as Text; if (left <= t.data.length) return [t, left]; left -= t.data.length; last = t; }
+  return last ? [last, last.data.length] : [d, d.childNodes.length];
+};
+/** True when the browser put something of its own into the text, such as another color. */
+const strange = (d: HTMLElement): boolean => [...d.querySelectorAll<HTMLElement>('*')].some(n => !isBr(n) && (!n.dataset.c || n.parentElement !== d || n.style.color !== n.dataset.s));
+const LETTER = /[\p{L}\p{N}\p{M}’'-]/u;
+
 export class Engine {
   private host: HTMLElement; private pdf: PdfFile | null; private onUi: (u: Ui) => void; private onChange: () => void; private hooks: Hooks;
   private pages: Page[] = []; private undo: Snap[] = []; private redo: Snap[] = []; private edit: Edit | null = null;
-  private tool: Tool = 'type'; private view: View; private dead = false; private last: Doc | null = null;
+  private tool: Tool = 'type'; private view: View; private at: Pane = 'pdf'; private dead = false; private last: Doc | null = null;
   private color: Record<'type' | 'hl' | 'ul' | 'pen', string> = { type: INK[0][0], hl: HL[0][0], ul: INK[1][0], pen: INK[1][0] };
-  private size: Record<View, number> = { pdf: 3, blank: 6 }; private pen = 3; private zoomed: Record<View, number | null> = { pdf: null, blank: null }; private z: Record<View, number> = { pdf: 1, blank: 1 };
-  private box: Record<View, HTMLElement>; private ro: ResizeObserver; private io: IntersectionObserver; private drawT = 0;
+  private size: Record<Pane, number> = { pdf: 3, blank: 6 }; private pen = 3; private zoomed: Record<Pane, number | null> = { pdf: null, blank: null }; private z: Record<Pane, number> = { pdf: 1, blank: 1 };
+  private box: Record<Pane, HTMLElement>; private ro: ResizeObserver; private io: IntersectionObserver; private drawT = 0; private floor = BLANK_H;
   private cv = document.createElement('canvas').getContext('2d')!;
 
   constructor(host: HTMLElement, doc: Doc, pdf: PdfFile | null, onUi: (u: Ui) => void, onChange: () => void, hooks: Hooks) {
     this.host = host; this.hooks = hooks; this.pdf = pdf; this.onUi = onUi; this.onChange = onChange; this.view = doc.view;
     host.textContent = '';
     this.box = { pdf: mk('div', 'bd-scroll', host), blank: mk('div', 'bd-scroll', host) };
-    this.io = new IntersectionObserver(es => es.forEach(e => { const p = this.pages.find(q => q.el === e.target); if (p && this.view === 'pdf') { p.near = e.isIntersecting; void this.paper(p); } }), { root: this.box.pdf, rootMargin: '120% 0px' });
+    this.io = new IntersectionObserver(es => es.forEach(e => { const p = this.pages.find(q => q.el === e.target); if (p && this.view !== 'blank') { p.near = e.isIntersecting; void this.paper(p); } }), { root: this.box.pdf, rootMargin: '120% 0px' });
     pdf?.pages.forEach((s, i) => this.add('pdf', String(i), s.w, s.h, doc.pdf[i] || []));
     doc.blank.forEach(b => this.add('blank', b.id, BLANK_W, BLANK_H, b.items));
     const more = mk('button', 'bd-btn bd-more', this.box.blank) as HTMLButtonElement; more.type = 'button'; more.textContent = 'Add a page';
     more.onclick = () => { this.commit(); this.push(); const p = this.add('blank', newId(), BLANK_W, BLANK_H, []); this.layout(); this.done(); p.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
-    for (const v of ['pdf', 'blank'] as const) this.box[v].addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.zoom(e.deltaY < 0 ? 1.08 : 1 / 1.08); } }, { passive: false });
-    for (const v of ['pdf', 'blank'] as const) this.box[v].addEventListener('pointerdown', e => this.pull(e, this.box[v]));
-    this.ro = new ResizeObserver(() => { this.layout(); this.of(this.view).forEach(p => this.drawCovers(p, p.items)); }); this.ro.observe(host);
-    addEventListener('keydown', this.keys);
+    for (const v of ['pdf', 'blank'] as const) this.box[v].addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.zoom(e.deltaY < 0 ? 1.08 : 1 / 1.08, v); } }, { passive: false });
+    for (const v of ['pdf', 'blank'] as const) {
+      // Side by side, the half you clicked last is the one the keys move.
+      this.box[v].addEventListener('pointerdown', () => { if (this.at !== v) { this.at = v; this.tell(); } }, true);
+      this.box[v].addEventListener('pointerdown', e => this.pull(e, this.box[v]));
+    }
+    this.ro = new ResizeObserver(() => { this.layout(); this.shown().forEach(p => this.drawCovers(p, p.items)); }); this.ro.observe(host);
+    addEventListener('keydown', this.keys); document.addEventListener('selectionchange', this.follow);
     this.tidy(); this.setView(this.view);
     // The board's font may arrive a moment later. Then the answers are fitted again.
     void document.fonts?.load(`600 20px Figtree`).then(() => { if (!this.dead && !this.edit) this.pages.forEach(p => this.draw(p)); }).catch(() => {});
   }
-  destroy() { this.last = this.getDoc(); this.dead = true; clearTimeout(this.drawT); this.ro.disconnect(); this.io.disconnect(); removeEventListener('keydown', this.keys); this.pages.forEach(p => p.stop?.()); if (this.edit) this.edit.d.onblur = null; this.edit = null; this.host.textContent = ''; }
+  destroy() { this.last = this.getDoc(); this.dead = true; clearTimeout(this.drawT); this.ro.disconnect(); this.io.disconnect(); removeEventListener('keydown', this.keys); document.removeEventListener('selectionchange', this.follow); this.pages.forEach(p => p.stop?.()); if (this.edit) this.edit.d.onblur = null; this.edit = null; this.host.textContent = ''; }
 
   /** The board as it is now, with the text you are still typing. */
   getDoc(): Doc {
     if (this.dead && this.last) return this.last;
     const live = (p: Page): Item[] => {
       const e = this.edit; if (!e || e.p !== p) return p.items;
-      const text = this.typed(e.d), t: TextItem = { ...e.t, text };
+      const t = this.value(e), text = t.text;
       if (e.isNew) return text.trim() ? [...p.items, t] : p.items;
       return p.items.flatMap(x => x.id === t.id ? (text.trim() ? [t] : []) : [x]);
     };
     const pdf: Record<string, Item[]> = {}; this.of('pdf').forEach(p => { const i = live(p); if (i.length) pdf[p.key] = i; });
     return { v: 1, view: this.view, pdf, blank: this.of('blank').map(p => ({ id: p.key, items: live(p) })) };
   }
-  private of(v: View) { return this.pages.filter(p => p.kind === v); }
-  private typed(d: HTMLElement) { return d.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, ''); }
+  private panes(): Pane[] { return this.view === 'both' ? ['pdf', 'blank'] : [this.view]; }
+  /** The pages you can see or scroll to now. */
+  private shown() { return this.panes().flatMap(v => this.of(v)); }
+  private of(v: Pane) { return this.pages.filter(p => p.kind === v); }
+  /** The text you are typing, as it will be kept. One color for all of it is the color of the text itself. */
+  private value(e: Edit): TextItem {
+    const { text: raw, c } = letters(e.d, e.t.color), text = raw.replace(/\n+$/, ''), used = c.slice(0, text.length), { tint: _old, ...rest } = e.t;
+    const color = used.length && used.every(x => x === used[0]) ? used[0] : e.t.color, tint: [number, number, string][] = [];
+    for (let a = 0, b = 0; a < text.length; a = b) { while (b < text.length && used[b] === used[a]) b++; if (used[a] !== color) tint.push([a, b, used[a]]); }
+    void _old; return { ...rest, text, color, ...(tint.length ? { tint } : {}) };
+  }
 
   // ── Buttons ───────────────────────────────────────────────────────────────
   private tell() {
-    const e = this.edit, k = this.tool in this.color ? this.tool as keyof typeof this.color : 'type', i = this.size[this.view], cs = this.of(this.view).flatMap(p => p.items.filter((t): t is Cover => t.type === 'cover'));
-    this.onUi({ tool: this.tool, view: this.view, color: e && k === 'type' ? e.t.color : this.color[k], size: e ? e.t.size : SIZES[i], gap: !!e?.t.g, pen: this.pen, undo: !!this.undo.length, redo: !!this.redo.length, zoom: this.zoomed[this.view] ? `${Math.round(this.z[this.view] * 100)}%` : 'Fit', covers: cs.length, closed: cs.filter(c => !c.open).length });
+    const e = this.edit, k = this.tool in this.color ? this.tool as keyof typeof this.color : 'type', i = this.size[this.at], cs = this.shown().flatMap(p => p.items.filter((t): t is Cover => t.type === 'cover'));
+    this.onUi({ tool: this.tool, view: this.view, color: e && k === 'type' ? this.colorNow(e) : this.color[k], size: e ? e.t.size : SIZES[i], gap: !!e?.t.g, pen: this.pen, undo: !!this.undo.length || !!e?.back.length, redo: !!this.redo.length || !!e?.fore.length, zoom: { pdf: this.zoomed.pdf ? `${Math.round(this.z.pdf * 100)}%` : 'Fit', blank: this.zoomed.blank ? `${Math.round(this.z.blank * 100)}%` : 'Fit' }, covers: cs.length, closed: cs.filter(c => !c.open).length });
   }
   setTool(t: Tool) { this.commit(); this.pages.forEach(p => p.hint?.remove()); this.tool = t; this.host.dataset.tool = t; this.tell(); }
-  setColor(c: string) { if (this.tool in this.color) this.color[this.tool as keyof typeof this.color] = c; if (this.edit) { this.edit.t.color = c; this.edit.d.style.color = c; this.onChange(); } this.tell(); }
+  setColor(color: string) {
+    const e = this.edit; if (!e) { if (this.tool in this.color) this.color[this.tool as keyof typeof this.color] = color; return this.tell(); }
+    const s = this.look0(e); let { a, b } = s;
+    // Like in Word: the selected words, or the word the cursor is in. An answer in a gap changes as a whole.
+    if (a === b && e.t.g) { a = 0; b = s.text.length; this.color.type = color; }
+    else if (a === b && a > 0 && a < s.text.length && LETTER.test(s.text[a - 1]) && LETTER.test(s.text[a])) { while (a > 0 && LETTER.test(s.text[a - 1])) a--; while (b < s.text.length && LETTER.test(s.text[b])) b++; }
+    if (a < b) { const c = [...s.c]; c.fill(color, a, b); e.now = s; this.remember(e, true); if (!a && b === s.text.length) { e.t.color = color; e.d.style.color = color; } this.write(e, { ...s, c }); this.onChange(); }
+    else {   // nothing is selected: what you type next gets the color
+      this.color.type = color;
+      if (!s.text) { e.t.color = color; e.d.style.color = color; e.now = this.look0(e); } else e.next = { color, at: a };
+    }
+    this.tell();
+  }
+  private colorNow(e: Edit): string { if (e.next) return e.next.color; const s = this.look0(e), i = s.a < s.b ? s.a : s.a > 0 && s.text[s.a - 1] !== '\n' ? s.a - 1 : s.a; return s.c[Math.min(i, s.c.length - 1)] || e.t.color; }
+  /** The letters, colors and selection of the open text. */
+  private look0(e: Edit): Typing {
+    const l = letters(e.d, e.t.color), s = getSelection(); let a = l.text.length, b = a;
+    if (s?.rangeCount) { const r = s.getRangeAt(0); if (e.d.contains(r.startContainer) && e.d.contains(r.endContainer)) { a = before(e.d, r.startContainer, r.startOffset); b = before(e.d, r.endContainer, r.endOffset); } }
+    return { ...l, a: Math.min(a, l.text.length), b: Math.min(b, l.text.length) };
+  }
+  /** Shows letters, colors and selection in the open text. */
+  private write(e: Edit, s: Typing) {
+    fill(e.d, s.text, s.c, e.t.color); const r = document.createRange(), x = getSelection(); r.setStart(...placeOf(e.d, s.a)); r.setEnd(...placeOf(e.d, s.b)); x?.removeAllRanges(); x?.addRange(r);
+    e.now = this.look0(e); this.fitOpen(e);
+  }
+  /** Undo inside a text goes back in small steps, also over colors. */
+  private remember(e: Edit, always = false) { const t = Date.now(); if (always || !e.back.length || t - e.when > 900) { e.back.push(e.now); if (e.back.length > 200) e.back.shift(); } e.when = always ? 0 : t; e.fore = []; }
+  private stepIn(e: Edit, back: boolean): boolean { const from = back ? e.back : e.fore, s = from.pop(); if (!s) return false; (back ? e.fore : e.back).push(this.look0(e)); e.next = null; e.when = 0; this.write(e, s); this.onChange(); this.tell(); return true; }
   setPen(w: number) { this.pen = w; this.tell(); }
   bigger(by: number) {
     const e = this.edit; if (e?.t.g) return;
-    let i = e ? SIZES.findIndex(s => s >= e.t.size) : this.size[this.view]; i = Math.max(0, Math.min(SIZES.length - 1, i + by)); this.size[this.view] = i;
-    if (e) { e.t.size = SIZES[i]; this.room(e.t, e.d.textContent || '', e.p); this.place(e.d, e.t, e.p); this.onChange(); } this.tell();
+    const v = e ? e.p.kind : this.at; let i = e ? SIZES.findIndex(s => s >= e.t.size) : this.size[v]; i = Math.max(0, Math.min(SIZES.length - 1, i + by)); this.size[v] = i;
+    if (e) { e.t.size = SIZES[i]; this.fitOpen(e); this.onChange(); } this.tell();
   }
   setView(v: View) {
-    const was = this.view; this.commit(); this.view = v; this.box.pdf.hidden = v !== 'pdf'; this.box.blank.hidden = v !== 'blank'; this.host.dataset.tool = this.tool; this.layout();
+    const was = this.view; this.commit(); this.view = v; if (v !== 'both') this.at = v; this.box.pdf.hidden = v === 'blank'; this.box.blank.hidden = v === 'pdf'; this.host.toggleAttribute('data-both', v === 'both'); this.host.dataset.tool = this.tool; this.layout();
     // A cover takes its size from the text under it, and that is only known when the page is on the screen.
-    this.of(v).forEach(p => { if (p.items.some(t => t.type === 'cover')) this.draw(p); }); this.tell(); if (was !== v) this.onChange();
+    this.shown().forEach(p => { if (p.items.some(t => t.type === 'cover')) this.draw(p); }); this.tell(); if (was !== v) this.onChange();
   }
-  zoom(f: number) {
-    const v = this.view, sc = this.box[v], old = this.z[v], mid = (sc.scrollTop + sc.clientHeight / 2) / old, side = (sc.scrollLeft + sc.clientWidth / 2) / old;
+  zoom(f: number, v: Pane) {
+    const sc = this.box[v], old = this.z[v], mid = (sc.scrollTop + sc.clientHeight / 2) / old, side = (sc.scrollLeft + sc.clientWidth / 2) / old;
     this.zoomed[v] = f ? Math.min(4, Math.max(.4, old * f)) : null; this.layout();
     sc.scrollTop = mid * this.z[v] - sc.clientHeight / 2; sc.scrollLeft = side * this.z[v] - sc.clientWidth / 2; this.tell();
   }
@@ -103,6 +190,7 @@ export class Engine {
   private tidy() { for (const p of this.pages) if (p.items.some(t => t.type === 'cover' && t.of)) { const ids = new Set(p.items.map(t => t.id)), left = p.items.filter(t => t.type !== 'cover' || !t.of || ids.has(t.of)); if (left.length < p.items.length) p.items = left; } }
   private done(p?: Page) { this.tidy(); (p ? [p] : this.pages).forEach(q => this.draw(q)); this.onChange(); this.tell(); }
   step(back: boolean) {
+    if (this.edit && this.stepIn(this.edit, back)) return;
     this.commit(); const from = back ? this.undo : this.redo, to = back ? this.redo : this.undo, s = from.pop(); if (!s) return;
     to.push(this.snap()); this.of('pdf').forEach(p => { p.items = s.pdf[p.key] || []; });
     for (const p of this.of('blank')) if (!s.blank.some(b => b.id === p.key)) this.drop(p);
@@ -110,13 +198,14 @@ export class Engine {
     this.layout(); this.done();
   }
   private keys = (e: KeyboardEvent) => {
+    if (!this.host.clientWidth) return;   // another page is in front of the board, for example Feedback
     // Enter shows the next answer, with every tool.
-    if (e.key === 'Enter' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !this.edit && !(e.target as HTMLElement).closest?.('input,textarea,select,button,a,[contenteditable],[role=dialog]') && !document.querySelector('.bd-menu, .bd-back') && this.covers().some(c => !c.t.open)) { e.preventDefault(); this.showNext(); return; }
-    const busy = this.edit || (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable],[role=dialog]') || document.querySelector('.bd-menu, .bd-back, .bd-word');
+    if (e.key === 'Enter' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !this.edit && !(e.target as HTMLElement).closest?.('input,textarea,select,button,a,[contenteditable],[role=dialog]') && !document.querySelector('.bd-menu, .bd-back, .bd-tpop') && this.covers().some(c => !c.t.open)) { e.preventDefault(); this.showNext(); return; }
+    const busy = this.edit || (e.target as HTMLElement).closest?.('input,textarea,select,[contenteditable],[role=dialog]') || document.querySelector('.bd-menu, .bd-back, .bd-word, .bd-tpop');
     if (!busy && !e.ctrlKey && !e.metaKey && !e.altKey) {
       // Esc takes the Hand. The page keys and the arrows move the page, also from a clicker.
       if (e.key === 'Escape') { if (this.tool !== 'hand') this.setTool('hand'); return; }
-      const sc = this.box[this.view], far = { PageDown: .85, PageUp: -.85, ArrowDown: .12, ArrowUp: -.12 }[e.key];
+      const sc = this.box[this.at], far = { PageDown: .85, PageUp: -.85, ArrowDown: .12, ArrowUp: -.12 }[e.key];
       if (far) { e.preventDefault(); sc.scrollBy({ top: sc.clientHeight * far, behavior: Math.abs(far) > .5 && !e.repeat ? 'smooth' : 'auto' }); return; }
     }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.target as HTMLElement).closest?.('input,textarea,[contenteditable]')) return;
@@ -125,7 +214,7 @@ export class Engine {
   };
 
   // ── Pages ─────────────────────────────────────────────────────────────────
-  private add(kind: View, key: string, w: number, h: number, items: Item[], at?: number): Page {
+  private add(kind: Pane, key: string, w: number, h: number, items: Item[], at?: number): Page {
     const el = mk('div', 'bd-page'), sheet = mk('div', 'bd-sheet', el), bg = mk('div', 'bd-bg', sheet);
     const ink = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ink.setAttribute('class', 'bd-ink'); sheet.appendChild(ink);
     const p: Page = { key, kind, w, h, z: 1, el, sheet, bg, ink, txt: mk('div', 'bd-txt', sheet), cov: mk('div', 'bd-cov', sheet), items, text: kind === 'blank' ? { words: [], gaps: [], scan: false } : null, near: false, drawn: 0, stop: null, hint: null };
@@ -143,10 +232,12 @@ export class Engine {
     this.draw(p); return p;
   }
   private drop(p: Page) { p.el.remove(); this.pages = this.pages.filter(q => q !== p); }
-  private layout() {
-    if (this.dead) return;
-    const v = this.view, sc = this.box[v], mine = this.of(v); if (!sc.clientWidth || !mine.length) return;
+  private layout() { if (!this.dead) this.panes().forEach(v => this.fit(v)); }
+  private fit(v: Pane) {
+    const sc = this.box[v], mine = this.of(v); if (!sc.clientWidth || !mine.length) return;
     const wide = (sc.clientWidth - 32) / mine[0].w, auto = v === 'blank' ? Math.min(wide, Math.max((sc.clientHeight - 32) / BLANK_H, wide * .6)) : Math.min(wide, 1.6), z = this.zoomed[v] || auto;
+    // Side by side, an empty page is as high as its half.
+    if (v === 'blank') { const low = this.view === 'both' ? Math.max(BLANK_H, Math.floor((sc.clientHeight - 106) / z)) : BLANK_H; if (low !== this.floor) { this.floor = low; for (const p of mine) p.h = this.reach(p, p.items); } }
     this.z[v] = z; this.host.toggleAttribute('data-one', this.of('blank').length < 2);
     for (const p of mine) { p.z = z; p.el.style.width = `${p.w * z}px`; p.el.style.height = `${p.h * z}px`; Object.assign(p.sheet.style, { width: `${p.w}px`, height: `${p.h}px`, transform: `scale(${z})` }); p.ink.setAttribute('viewBox', `0 0 ${p.w} ${p.h}`); }
     if (v === 'pdf') { clearTimeout(this.drawT); this.drawT = window.setTimeout(() => this.of('pdf').forEach(p => void this.paper(p)), 180); }
@@ -167,7 +258,7 @@ export class Engine {
   private pt(e: PointerEvent, p: Page): [number, number] { const r = p.sheet.getBoundingClientRect(), z = r.width / p.w; return [(e.clientX - r.left) / z, (e.clientY - r.top) / z]; }
   private typedWords(p: Page): Word[] {
     const r0 = p.sheet.getBoundingClientRect(), z = r0.width / p.w, out: Word[] = [], r = document.createRange();
-    p.txt.querySelectorAll('.bd-t').forEach(t => { const n = t.firstChild; if (n?.nodeType !== 3) return; for (const m of (n as Text).data.matchAll(/\S+/g)) { r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const b = r.getBoundingClientRect(); if (b.width) out.push({ s: m[0], x: (b.left - r0.left) / z, y: (b.top - r0.top) / z, w: b.width / z, h: b.height / z }); } });
+    p.txt.querySelectorAll<HTMLElement>('.bd-t').forEach(t => { for (const m of letters(t, '').text.matchAll(/\S+/g)) { r.setStart(...placeOf(t, m.index)); r.setEnd(...placeOf(t, m.index + m[0].length)); const b = r.getBoundingClientRect(); if (b.width) out.push({ s: m[0], x: (b.left - r0.left) / z, y: (b.top - r0.top) / z, w: b.width / z, h: b.height / z }); } });
     return out;
   }
   /** The words you can click. A word under a closed cover is not one of them, so it never shows by accident. */
@@ -201,7 +292,7 @@ export class Engine {
     if (this.dead) return;
     p.ink.innerHTML = [...items].sort((a, b) => Number(b.type === 'hl') - Number(a.type === 'hl')).map(t => this.svg(t)).join('');
     p.txt.textContent = '';
-    for (const t of items) if (t.type === 'text') { const d = mk('div', `bd-t${t.g ? ' g' : ''}`, p.txt); d.dataset.id = t.id; d.textContent = t.text; this.place(d, t, p); }
+    for (const t of items) if (t.type === 'text') { const d = mk('div', `bd-t${t.g ? ' g' : ''}`, p.txt); d.dataset.id = t.id; fill(d, t.text, colorsOf(t), t.color); this.place(d, t, p); }
     this.drawCovers(p, items);
     if (p.kind === 'blank') this.grow(p, this.reach(p, items));
   }
@@ -220,7 +311,7 @@ export class Engine {
   }
   /** The covers of this view, in reading order. */
   private covers(): { p: Page; t: Cover; r: Rect }[] {
-    return this.of(this.view).flatMap(p => {
+    return this.shown().flatMap(p => {
       const all = p.items.filter((t): t is Cover => t.type === 'cover').map(t => ({ p, t, r: this.spot(p, t) || t })).sort((a, b) => a.r.y - b.r.y), rows: (typeof all)[] = [];
       for (const c of all) { const row = rows[rows.length - 1]; if (row && c.r.y - row[0].r.y < 9) row.push(c); else rows.push([c]); }
       return rows.flatMap(r => r.sort((a, b) => a.r.x - b.r.x));
@@ -229,7 +320,7 @@ export class Engine {
   private turn(p: Page, c: Cover, open: boolean) { this.push(); p.items = p.items.map(t => t.id === c.id ? { ...c, open } : t); this.done(p); }
   /** Covers everything you typed on these pages, and closes the covers you opened. */
   coverAll() {
-    this.commit(); const mine = this.of(this.view), can = mine.some(p => p.items.some(t => t.type === 'cover' ? t.open : t.type === 'text' && !p.items.some(c => c.type === 'cover' && c.of === t.id)));
+    this.commit(); const mine = this.shown(), can = mine.some(p => p.items.some(t => t.type === 'cover' ? t.open : t.type === 'text' && !p.items.some(c => c.type === 'cover' && c.of === t.id)));
     if (!can) return this.hooks.say(mine.some(p => p.items.some(t => t.type === 'cover')) ? 'Everything is covered already' : 'Type the answers first. Or click a word, or drag a box over any part of the page');
     this.push();
     for (const p of mine) { const has = new Set(p.items.map(t => t.type === 'cover' ? t.of : '')); p.items = [...p.items.map(t => t.type === 'cover' && t.open ? { ...t, open: false } : t), ...p.items.filter(t => t.type === 'text' && !has.has(t.id)).map((t): Item => ({ id: newId(), type: 'cover', of: t.id, x: 0, y: 0, w: 0, h: 0, open: false }))]; }
@@ -238,15 +329,16 @@ export class Engine {
   showNext() {
     this.commit(); const n = this.covers().find(c => !c.t.open); if (!n) return;
     this.turn(n.p, n.t, true);
-    const sc = this.box[this.view], s = n.p.sheet.getBoundingClientRect(), b = sc.getBoundingClientRect(), y = s.top + n.r.y * n.p.z, low = y + n.r.h * n.p.z;
-    if (y < b.top + 20 || low > b.bottom - 20) sc.scrollTo({ top: sc.scrollTop + y - b.top - sc.clientHeight * .35, behavior: 'smooth' });
+    const sc = this.box[n.p.kind], s = n.p.sheet.getBoundingClientRect(), b = sc.getBoundingClientRect(), y = s.top + n.r.y * n.p.z, low = y + n.r.h * n.p.z;
+    // Near: the page slides. Far away: it jumps, so the class does not wait.
+    if (y < b.top + 20 || low > b.bottom - 20) sc.scrollTo({ top: sc.scrollTop + y - b.top - sc.clientHeight * .35, behavior: Math.abs(y - b.top) > sc.clientHeight * 3 ? 'auto' : 'smooth' });
   }
-  showAll() { this.commit(); if (!this.covers().some(c => !c.t.open)) return; this.push(); for (const p of this.of(this.view)) if (p.items.some(t => t.type === 'cover' && !t.open)) p.items = p.items.map(t => t.type === 'cover' ? { ...t, open: true } : t); this.done(); }
+  showAll() { this.commit(); if (!this.covers().some(c => !c.t.open)) return; this.push(); for (const p of this.shown()) if (p.items.some(t => t.type === 'cover' && !t.open)) p.items = p.items.map(t => t.type === 'cover' ? { ...t, open: true } : t); this.done(); }
 
   /** How far down a blank page is used. */
   private reach(p: Page, items: Item[]): number {
-    if (!p.txt.offsetParent) return blankHeight(items);   // the page is not on the screen now
-    let low = blankHeight(items.filter(t => t.type !== 'text'));
+    if (!p.txt.offsetParent) return Math.max(this.floor, blankHeight(items));   // the page is not on the screen now
+    let low = Math.max(this.floor, blankHeight(items.filter(t => t.type !== 'text')));
     p.txt.querySelectorAll<HTMLElement>('.bd-t').forEach(d => { low = Math.max(low, d.offsetTop + d.offsetHeight + 24); }); return Math.ceil(low);
   }
   /** Near the right edge a text moves to the left, so a word is never cut into letters. */
@@ -268,29 +360,52 @@ export class Engine {
     // No spelling lines, corrections or suggestions from the browser on the TV.
     d.spellcheck = false; for (const [k, v] of [['writingsuggestions', 'false'], ['autocorrect', 'off'], ['autocapitalize', 'off'], ['data-gramm', 'false']]) d.setAttribute(k, v);
     d.setAttribute('role', 'textbox'); d.setAttribute('aria-label', t.g ? 'Answer' : 'Text');
-    const me: Edit = { p, t, d, isNew, old: isNew ? '' : t.text, c0: t.color, s0: t.size }; this.edit = me; this.place(d, t, p);
-    d.oninput = () => { this.room(t, d.textContent || '', p); this.place(d, t, p);
-      // At the end of a PDF page the text moves up, so its last line stays on the page.
-      if (!t.g && p.kind === 'pdf' && t.y + d.offsetHeight > p.h - 4) { t.y = f1(Math.max(0, p.h - 4 - d.offsetHeight)); this.place(d, t, p); }
-      if (!t.g && p.kind === 'blank' && t.y + d.offsetHeight + 24 > p.h) this.grow(p, t.y + d.offsetHeight + 24); this.onChange(); };
+    const me: Edit = { p, t, d, isNew, old: JSON.stringify([isNew ? '' : t.text, t.color, t.tint || 0]), s0: t.size, back: [], fore: [], now: { text: '', c: [], a: 0, b: 0 }, when: 0, next: null }; this.edit = me; this.place(d, t, p);
+    d.oninput = () => {
+      const had = me.back.length; this.remember(me);
+      // The browser may bring its own pieces into the text. Only letters and our colors stay.
+      if (!(d as any).composing && strange(d)) this.write(me, this.look0(me)); else { me.now = this.look0(me); this.fitOpen(me); }
+      if (!had || me.next) this.tell(); this.onChange();
+    };
+    d.addEventListener('compositionstart', () => { (d as any).composing = true; }); d.addEventListener('compositionend', () => { (d as any).composing = false; });
+    // A color you chose for what comes next.
+    d.addEventListener('beforeinput', e => {
+      const n = me.next, add = e.inputType === 'insertText' ? e.data : /^insert(LineBreak|Paragraph)$/.test(e.inputType) ? '\n' : null; if (!n || !add || e.isComposing) return;
+      const s = this.look0(me); if (s.a !== s.b || s.a !== n.at) { me.next = null; return; }
+      e.preventDefault(); this.remember(me);
+      const end = s.a === s.text.length && add === '\n' ? '\n\n' : add, at = s.a + add.length;
+      this.write(me, { text: s.text.slice(0, s.a) + end + s.text.slice(s.a), c: [...s.c.slice(0, s.a), ...Array.from(end, () => n.color).flatMap((c, i) => new Array<string>([...end][i].length).fill(c)), ...s.c.slice(s.a)], a: at, b: at });
+      me.next = { color: n.color, at }; this.onChange(); this.tell();
+    });
     d.onblur = () => { if (this.edit === me) this.commit(); };
     d.onkeydown = e => {
       if (e.isComposing) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') return;   // BoardView saves
-      e.stopPropagation();
+      e.stopPropagation(); const k = e.key.toLowerCase(); if (/^(Arrow|Home|End|Page)/.test(e.key)) me.next = null;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'y')) { e.preventDefault(); this.stepIn(me, !(k === 'y' || e.shiftKey)); return; }
       if (e.key === 'Escape') { e.preventDefault(); this.commit(); }
       else if (t.g && (e.key === 'Tab' || e.key === 'Enter')) { e.preventDefault(); void this.nextGap(p, t.g, e.shiftKey ? -1 : 1); }
       else if (e.key === 'Tab') e.preventDefault();
     };
     d.focus({ preventScroll: true }); const s = getSelection(), r = document.createRange(); r.selectNodeContents(d); r.collapse(false);
-    if (ev && !isNew) { const c = (document as any).caretRangeFromPoint?.(ev.clientX, ev.clientY) as Range | null; if (c && d.contains(c.startContainer)) { s?.removeAllRanges(); s?.addRange(c); this.tell(); return; } }
-    s?.removeAllRanges(); s?.addRange(r); this.tell();
+    if (ev && !isNew) { const c = (document as any).caretRangeFromPoint?.(ev.clientX, ev.clientY) as Range | null; if (c && d.contains(c.startContainer)) { s?.removeAllRanges(); s?.addRange(c); me.now = this.look0(me); this.tell(); return; } }
+    s?.removeAllRanges(); s?.addRange(r); me.now = this.look0(me); this.tell();
   }
+  /** The open text keeps its place on the page while it grows. */
+  private fitOpen(e: Edit) {
+    const { d, t, p } = e; this.room(t, d.textContent || '', p); this.place(d, t, p);
+    // At the end of a PDF page the text moves up, so its last line stays on the page.
+    if (!t.g && p.kind === 'pdf' && t.y + d.offsetHeight > p.h - 4) { t.y = f1(Math.max(0, p.h - 4 - d.offsetHeight)); this.place(d, t, p); }
+    if (!t.g && p.kind === 'blank' && t.y + d.offsetHeight + 24 > p.h) this.grow(p, t.y + d.offsetHeight + 24);
+  }
+  /** The marked color button follows the cursor. */
+  private follow = () => { const e = this.edit; if (!e) return; const s = this.look0(e); if (e.next && (s.a !== s.b || s.a !== e.next.at)) e.next = null; e.now = { ...e.now, a: s.a, b: s.b }; const c = this.colorNow(e); if (c !== this.shownColor) { this.shownColor = c; this.tell(); } };
+  private shownColor = '';
   commit() {
     const e = this.edit; if (!e) return; this.edit = null; e.d.onblur = null;
-    const { p, t, isNew, old, c0, s0 } = e, text = this.typed(e.d), full = !!text.trim();
-    if (isNew ? full : text !== old || t.color !== c0 || t.size !== s0) {
-      this.push(); const now: TextItem = { ...t, text };
+    const { p, t, isNew, old, s0 } = e, now = this.value(e), full = !!now.text.trim();
+    if (isNew ? full : JSON.stringify([now.text, now.color, now.tint || 0]) !== old || t.size !== s0) {
+      this.push();
       p.items = isNew ? [...p.items, now] : p.items.flatMap(x => x.id === t.id ? (full ? [now] : []) : [x]); this.done(p);
     } else { this.draw(p); this.tell(); }
   }
@@ -314,7 +429,7 @@ export class Engine {
   private pull(e: PointerEvent, sc: HTMLElement) {
     if (this.tool !== 'hand' || e.button || (e.target as HTMLElement).closest('button')) return;
     const b = sc.getBoundingClientRect(); if (e.clientX > b.left + sc.clientWidth || e.clientY > b.top + sc.clientHeight) return;   // the scroll bar
-    e.preventDefault(); const id = (e.target as HTMLElement).dataset?.id, x0 = e.clientX, y0 = e.clientY, left = sc.scrollLeft, top = sc.scrollTop; let moved = false;
+    e.preventDefault(); const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id, x0 = e.clientX, y0 = e.clientY, left = sc.scrollLeft, top = sc.scrollTop; let moved = false;
     try { sc.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
     const m = (v: PointerEvent) => { if (v.pointerId !== e.pointerId) return; if (!moved && Math.hypot(v.clientX - x0, v.clientY - y0) < 5) return; moved = true; this.host.dataset.pull = ''; sc.scrollLeft = left + x0 - v.clientX; sc.scrollTop = top + y0 - v.clientY; };
     const u = (v: PointerEvent) => {
@@ -342,7 +457,7 @@ export class Engine {
   private down(e: PointerEvent, p: Page) {
     if (e.button || this.tool === 'hand') return; p.hint?.remove(); const el = e.target as HTMLElement;
     if (this.edit?.d.contains(el)) return;
-    const [x, y] = this.pt(e, p), T = this.tool, id = el.dataset?.id;
+    const [x, y] = this.pt(e, p), T = this.tool, id = el.closest<HTMLElement>('[data-id]')?.dataset.id;   // a colored word is a small piece inside its text
     // One click opens a cover, with every tool. The eraser takes it away.
     const cover = T === 'erase' ? undefined : p.items.find((t): t is Cover => t.type === 'cover' && t.id === id);
     if (cover) { e.preventDefault(); this.commit(); return this.turn(p, cover, !cover.open); }
@@ -350,7 +465,7 @@ export class Engine {
       const item = p.items.find((t): t is TextItem => t.type === 'text' && t.id === id);
       if (item) return this.grab(e, p, item, x, y);
       e.preventDefault(); const g = this.gapAt(p, x, y); if (g) return this.openGap(p, g);
-      const size = SIZES[this.size[this.view]];
+      const size = SIZES[this.size[p.kind]];
       return this.open(p, { id: newId(), type: 'text', x: f1(Math.min(x, p.w - 40)), y: f1(Math.max(0, y - size * .65)), size, color: this.color.type, text: '' }, true);
     }
     this.commit();

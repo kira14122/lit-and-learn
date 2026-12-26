@@ -126,19 +126,28 @@ const pen = document.createElement('canvas').getContext('2d')!;
 const n1 = (n: number) => Math.round(n * 10) / 10;
 export const penPath = (q: [number, number][]): string => q.length < 2 ? `M${q[0]}l.1 0`
   : `M${q[0].map(n1)}${q.slice(1).map((a, i) => `Q${q[i].map(n1)} ${[(q[i][0] + a[0]) / 2, (q[i][1] + a[1]) / 2].map(n1)}`).join('')}L${q[q.length - 1].map(n1)}`;
+type TextOf = Extract<Item, { type: 'text' }>;
+/** The color of every letter of a text. */
+export const colorsOf = (t: Pick<TextOf, 'text' | 'color' | 'tint'>): string[] => {
+  const c = new Array<string>(t.text.length).fill(t.color);
+  for (const r of Array.isArray(t.tint) ? t.tint : []) if (Array.isArray(r) && typeof r[2] === 'string') c.fill(r[2], Math.max(0, r[0]), Math.max(0, r[1]));
+  return c;
+};
 /** The text size that fits a gap: the size of the page's own text, smaller for a long answer. */
 export const fitSize = (s: string, g: Gap): number => { pen.font = `600 100px ${FONT}`; return Math.max(8, Math.min(g.fs, (g.w - 4) / ((pen.measureText(s || ' ').width || 1) / 100))); };
 
 // ── Save as PDF ─────────────────────────────────────────────────────────────
 const LINE = 1.25;
 /** The lines of a text as the board shows them, so the saved PDF looks the same. */
-const linesOf = (t: Extract<Item, { type: 'text' }>, width: number): { s: string; x: number; y: number; size: number }[] => {
-  if (t.g) { const size = fitSize(t.text, t.g); return [{ s: t.text, x: t.g.x + 3, y: t.g.y - size * LINE + 1, size }]; }
+interface Line { s: string; x: number; y: number; size: number; c: string[] }
+const linesOf = (t: TextOf, width: number): Line[] => {
+  const colors = colorsOf(t);
+  if (t.g) { const size = fitSize(t.text, t.g); return [{ s: t.text, x: t.g.x + 3, y: t.g.y - size * LINE + 1, size, c: colors }]; }
   const box = document.createElement('div');
   box.style.cssText = `position:fixed;left:0;top:0;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;width:max-content;max-width:${width - t.x - 8}px;line-height:${LINE};font-size:${t.size}px;font-weight:600`;
   box.style.setProperty('font-family', FONT, 'important'); box.textContent = t.text; document.body.append(box);
-  const out: { s: string; x: number; y: number; size: number }[] = [], node = box.firstChild, r = document.createRange(), step = t.size * LINE;
-  if (node) { let last = -1; for (let i = 0; i < t.text.length;) { const n = (t.text.codePointAt(i) || 0) > 65535 ? 2 : 1, ch = t.text.slice(i, i + n); r.setStart(node, i); r.setEnd(node, i + n); i += n; if (ch === '\n') { last = -1; continue; } const b = r.getClientRects()[0]; if (!b) continue; const row = Math.round((b.top + b.height / 2) / step - .5); if (row !== last || !out.length) { out.push({ s: '', x: t.x, y: t.y + row * step, size: t.size }); last = row; } out[out.length - 1].s += ch; } }
+  const out: Line[] = [], node = box.firstChild, r = document.createRange(), step = t.size * LINE;
+  if (node) { let last = -1; for (let i = 0; i < t.text.length;) { const n = (t.text.codePointAt(i) || 0) > 65535 ? 2 : 1, ch = t.text.slice(i, i + n); r.setStart(node, i); r.setEnd(node, i + n); const color = colors[i]; i += n; if (ch === '\n') { last = -1; continue; } const b = r.getClientRects()[0]; if (!b) continue; const row = Math.round((b.top + b.height / 2) / step - .5); if (row !== last || !out.length) { out.push({ s: '', x: t.x, y: t.y + row * step, size: t.size, c: [] }); last = row; } const l = out[out.length - 1]; l.s += ch; for (let k = 0; k < n; k++) l.c.push(color); } }
   box.remove(); return out;
 };
 const paint = async (items: Item[], w: number, h: number, layer: 'ink' | 'text'): Promise<Uint8Array | null> => {
@@ -152,7 +161,7 @@ const paint = async (items: Item[], w: number, h: number, layer: 'ink' | 'text')
     if (t.type === 'hl') for (const r of t.rects) { g.beginPath(); g.roundRect(r.x - 2, r.y, r.w + 4, r.h, 3); g.fill(); }
     else if (t.type === 'ul') for (const r of t.rects) g.fillRect(r.x, r.y + r.h - 1, r.w, 2.6);
     else if (t.type === 'pen') { g.lineWidth = t.w; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(penPath(t.pts))); }
-    else if (t.type === 'text') { g.textBaseline = 'middle'; for (const l of linesOf(t, w)) { g.font = `600 ${l.size}px ${FONT}`; g.fillText(l.s, l.x, l.y + l.size * LINE / 2 + l.size * .03); } }
+    else if (t.type === 'text') { g.textBaseline = 'middle'; for (const l of linesOf(t, w)) { g.font = `600 ${l.size}px ${FONT}`; for (let a = 0, b = 0; a < l.s.length; a = b) { while (b < l.s.length && l.c[b] === l.c[a]) b++; g.fillStyle = l.c[a]; g.fillText(l.s.slice(a, b), l.x + g.measureText(l.s.slice(0, a)).width, l.y + l.size * LINE / 2 + l.size * .03); } } }
   }
   const blob = await new Promise<Blob | null>(done => c.toBlob(done, 'image/png')); c.width = 0;
   return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
