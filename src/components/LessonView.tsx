@@ -22,12 +22,12 @@ const questions = (u: Use, mk: number): QA[] => u.kind === 'line' ? u.ex[mk]?.q 
 
 interface Props {
   id: string; fresh: Board | null; startEdit: boolean; getToken: GetToken; say: (t: string) => void;
-  onLeave: () => void; onSignOut: () => void; onMoved: (id: string) => void;
+  onLeave: () => void; /** You came from a reading: the way back to it. */ onReading?: () => void; onSignOut: () => void; onMoved: (id: string) => void;
   hold: React.RefObject<(() => Promise<boolean>) | null>;
 }
 interface Work { name: string; doc: LessonDoc }
 
-export const LessonView: React.FC<Props> = ({ id, fresh, startEdit, getToken, say, onLeave, onSignOut, onMoved, hold }) => {
+export const LessonView: React.FC<Props> = ({ id, fresh, startEdit, getToken, say, onLeave, onReading, onSignOut, onMoved, hold }) => {
   const [work, setWork] = useState<Work | null>(null), cur = useRef<Work | null>(null), saver = useRef<Saver | null>(null);
   const [state, setState] = useState<SaveState | ''>(''), [phase, setPhase] = useState<'loading' | 'ready' | 'gone' | 'failed'>('loading'), [turn, setTurn] = useState(0);
   const [edit, setEdit] = useState(startEdit), [menu, setMenu] = useState(false), [busy, setBusy] = useState(''), [pic, setPic] = useState(-1);
@@ -190,7 +190,7 @@ export const LessonView: React.FC<Props> = ({ id, fresh, startEdit, getToken, sa
   const ready = phase === 'ready' && work && d;
   return <>
     <header className="bd-top ls-top">
-      <div className="l"><button type="button" className="bd-tb" onClick={onLeave} title="All lessons"><BoardIcon name="back" /><span className="lb">Lessons</span></button>
+      <div className="l"><button type="button" className="bd-tb" onClick={onReading || onLeave} title={onReading ? 'Back to the reading' : 'All lessons'}><BoardIcon name="back" /><span className="lb">{onReading ? 'Back to the reading' : 'Lessons'}</span></button>
         {ready && (edit ? <input className="bd-name" aria-label="Lesson name" value={work.name} maxLength={120} autoComplete="off" spellCheck={false} onChange={e => { remember(); put({ name: e.target.value, doc: cur.current!.doc }); }} /> : <h2>{work.name}</h2>)}
         {ready && state && (edit || (state !== 'saved' && state !== 'saving')) && <span role="status" title={SAID[state]} className={`bd-saved${state === 'saved' || state === 'saving' ? '' : ' warn'}`}>{SAID[state]}</span>}</div>
       {ready && visible.length > 1 && <div className="ls-seg" role="group" aria-label="Stages" style={{ flexWrap: 'nowrap', overflowX: 'auto', justifyContent: 'flex-start' }}>{visible.map(s => <button key={s} type="button" aria-pressed={s === stage} onClick={() => enter(s)}>{STAGES[s]}</button>)}</div>}

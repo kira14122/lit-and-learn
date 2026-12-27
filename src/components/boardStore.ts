@@ -23,14 +23,14 @@ export interface Doc { v: 1; view: 'pdf' | 'blank' | 'both'; pdf: Record<string,
 export interface PdfRef { sha: string; name: string }
 export interface Board { id: string; name: string; pdf: PdfRef | null; doc: Doc; rev: number }
 export interface BoardRow { id: string; name: string; pdf: PdfRef | null; updated_at: string; waiting?: boolean;
-  /** Grammar lessons are kept in the same place: kind is 'lesson', base is the ready-made lesson it comes from. */
+  /** Grammar lessons and crosswords are kept in the same place: kind is 'lesson', 'crossword', 'gapfill' or 'talk'. base is the ready-made lesson a lesson comes from. */
   kind?: string | null; base?: string | null; unit?: string | null }
 export interface LibraryPdf { id: string; title: string; skill: string | null; type: string | null; storage_path: string; file_name: string | null; file_size: number | null }
 
 export const newId = (): string => crypto.randomUUID();
 export const emptyDoc = (view: 'pdf' | 'blank'): Doc => ({ v: 1, view, pdf: {}, blank: [{ id: newId(), items: [] }] });
 /** Reads a saved board safely, also one from an older version. */
-const readDoc = (d: any): Doc => d?.kind === 'lesson' ? d : ({
+const readDoc = (d: any): Doc => d?.kind ? d : ({
   v: 1, view: d?.view === 'blank' || d?.view === 'both' ? d.view : 'pdf',
   pdf: d?.pdf && typeof d.pdf === 'object' ? d.pdf : {},
   blank: Array.isArray(d?.blank) && d.blank.length ? d.blank : [{ id: newId(), items: [] }],
@@ -119,9 +119,25 @@ export const listBoards = async (getToken: GetToken): Promise<BoardRow[]> => {
 };
 
 export interface Loaded { board: Board; waiting: boolean; fileSent: boolean; mine: string[] }
-const isLesson = (l: Loaded) => (l.board.doc as any).kind === 'lesson';
-export const loadBoard = async (getToken: GetToken, id: string): Promise<Loaded> => { const l = await load(getToken, id); if (isLesson(l)) throw new Error('gone'); return l; };
-export const loadLesson = async (getToken: GetToken, id: string): Promise<Loaded> => { const l = await load(getToken, id); if (!isLesson(l)) throw new Error('gone'); return l; };
+/** Opens one thing, and only if it is of the right kind. */
+const loadKind = async (getToken: GetToken, id: string, kind?: string): Promise<Loaded> => { const l = await load(getToken, id); if (((l.board.doc as any).kind || undefined) !== kind) throw new Error('gone'); return l; };
+export const loadBoard = (getToken: GetToken, id: string): Promise<Loaded> => loadKind(getToken, id);
+export const loadLesson = (getToken: GetToken, id: string): Promise<Loaded> => loadKind(getToken, id, 'lesson');
+export const loadCrossword = (getToken: GetToken, id: string): Promise<Loaded> => loadKind(getToken, id, 'crossword');
+/** Gap-fills, and speaking and writing pages. */
+export const loadActivity = (getToken: GetToken, id: string, kind: string): Promise<Loaded> => loadKind(getToken, id, kind);
+/** The word lists of your boards, newest first. */
+export const wordLists = async (getToken: GetToken): Promise<{ id: string; name: string; words: Words }[]> => {
+  await settled();
+  const mine = (await drafts()).filter(d => !(d.doc as any)?.kind).sort((a, b) => b.at - a.at).map(d => ({ id: d.id, name: d.name, words: d.doc.words }));
+  let rows: { id: string; name: string; words?: Words }[] = [];
+  try {
+    const { data, error } = await (await db(getToken)).from('boards').select('id,name,words:doc->words').not('doc->words', 'is', null).order('updated_at', { ascending: false }).limit(100).abortSignal(soon(15000));
+    if (error) throw error; rows = (data || []) as any;
+  } catch (e) { if (!mine.length) throw e; }
+  const ids = new Set(mine.map(m => m.id));
+  return [...mine, ...rows.filter(r => !ids.has(r.id))].flatMap(r => { const list = Array.isArray(r.words?.list) ? r.words!.list.filter(w => typeof w === 'string' && w.trim()) : []; return list.length ? [{ id: r.id, name: r.name, words: { level: String(r.words!.level || 'B1'), list } }] : []; });
+};
 /** Your own version of a ready-made lesson, if you made one. */
 export const ownLesson = async (getToken: GetToken, base: string): Promise<string | null> => {
   await settled();
