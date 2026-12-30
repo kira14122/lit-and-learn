@@ -104,7 +104,8 @@ export const MarkLayer: React.FC<{ m: GuidedMarks; body: React.RefObject<HTMLDiv
   };
   const placer = useRef(place); placer.current = place; useLayoutEffect(() => placer.current()); useEffect(() => placer.current(), [v]);
   useEffect(() => { const o = new ResizeObserver(() => placer.current()), e = body.current; if (e) { o.observe(e); if (e.parentElement) o.observe(e.parentElement); } let on = true; void document.fonts.ready.then(() => on && placer.current()); return () => { on = false; o.disconnect(); }; }, [body]);
-  useEffect(() => { if (!look) return; const shut = (e: Event) => { if (e.type === 'keydown' ? (e as KeyboardEvent).key === 'Escape' : !(e.target as HTMLElement)?.closest?.('.gt-l')) setLook(null); }; addEventListener('pointerdown', shut, true); addEventListener('keydown', shut); addEventListener('resize', shut); addEventListener('scroll', shut, true); return () => { removeEventListener('scroll', shut, true); removeEventListener('pointerdown', shut, true); removeEventListener('keydown', shut); removeEventListener('resize', shut); }; }, [look]);
+  useEffect(() => { if (!look) return; const shut = (e: Event) => { if (e.type === 'keydown' && (e as KeyboardEvent).key === 'Escape') e.stopPropagation();   // Esc closes only this window
+    if (e.type === 'keydown' ? (e as KeyboardEvent).key === 'Escape' : !(e.target as HTMLElement)?.closest?.('.gt-l')) setLook(null); }; addEventListener('pointerdown', shut, true); addEventListener('keydown', shut, true); addEventListener('resize', shut); addEventListener('scroll', shut, true); return () => { removeEventListener('scroll', shut, true); removeEventListener('pointerdown', shut, true); removeEventListener('keydown', shut, true); removeEventListener('resize', shut); }; }, [look]);
 
   /** A place on the page, measured from the nearest word. */
   const hang = (pts: [number, number][]): { a: number; pts: [number, number][] } | null => {
@@ -120,7 +121,7 @@ export const MarkLayer: React.FC<{ m: GuidedMarks; body: React.RefObject<HTMLDiv
   const wordAt = (u: Unit[], e: PointerEvent) => u.findIndex(x => x.r().some(r => e.clientX >= r.left - 3 && e.clientX <= r.right + 5 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2));
   const rub = (p: [number, number]) => m.set(l => { const n = l.filter(x => x.t === 'pen' ? !spot(x).some(([u, v]) => Math.hypot(u - p[0], v - p[1]) < 16) : x.t === 'type' ? !([...layer.current!.querySelectorAll<HTMLElement>(`[data-n="${x.id}"]`)].some(n => near({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight }, ...p))) : !(geo.m[x.id] || []).some(b => near(b, ...p))); return n.length === l.length ? l : n; });
   const down = (e: PointerEvent) => {
-    eat.current = false; if (off) return; const t = e.target as HTMLElement, { tool } = m, cov = t.closest?.<HTMLElement>('.cov'); if (e.button || t.closest?.('.ne')) return;
+    eat.current = false; if (off) return; const t = e.target as HTMLElement, { tool } = m, cov = t.closest?.<HTMLElement>('.cov'); if (e.button || t.closest?.('.ne, .gt-l')) return;   // a note that you are writing, or the Look up window
     if (cov && !(m.bar && tool === 'erase')) { eat.current = true; m.set(l => l.map(x => x.id === +cov.dataset.c! ? { ...x, open: true } : x)); return; }   // a click on a cover opens it, with every tool
     if (!m.bar) return; if (edit) { eat.current = true; const some = edit.s.trim(); done(); if (some) return; }
     const units = body.current ? unitsOf(body.current) : [], p = point(e), begin = (x: Partial<NonNullable<typeof hand.current>>) => { eat.current = true; hand.current = { a: -1, was: m.list(), units, ...x }; try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* it works without */ } };
