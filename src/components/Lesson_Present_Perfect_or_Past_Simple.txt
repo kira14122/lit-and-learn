@@ -1,0 +1,144 @@
+TITLE: Present Perfect or Past Simple?
+SHEET: Guided discovery
+PART: What does it mean?
+SAY: Rosa is at a job interview in a hotel. Read.
+STORY:
+Manager: Have you ever worked in a hotel?
+Rosa: No, I haven’t. But I’ve worked in a restaurant.
+Manager: When did you work there?
+Rosa: I started in 2021, and I left last summer.
+SAY: Now read these two sentences and look at the pictures. Then answer the questions.
+TABLE:
+| Sentence | Name
+A | I*’ve worked* in a restaurant. | present perfect
+B | I ~left~ last summer. | past simple
+TIME:
+a finished time
+some time before now
+QUESTIONS:
+Does Rosa work in the restaurant now? {No | Yes}
+Does sentence A tell us when? {No | Yes}
+Does sentence B tell us when? {Yes | No}
+Which words in sentence B tell us when? [last summer]
+Which picture goes with sentence A? {Picture 2 | Picture 1}
+RULE:
+We talk about our life, but we don’t say when. We use the {present perfect | past simple}.
+We say when it happened. We use the {past simple | present perfect}.
+PART: The time words
+SAY: Read the sentences. Look at the time words in *bold*.
+LIST:
+I saw Omar *yesterday*.
+Have you *ever* been to Chicago?
+We moved here *in 2019*.
+She has *never* eaten sushi.
+He called me *two days ago*.
+I’ve been to Boston *many times*.
+TABLE:
+Write: with the present perfect | Write: with the past simple
+1. [ever] | 4. [yesterday]
+2. [never] | 5. [in 2019]
+3. [many times] | 6. [two days ago]
+RULE: With a finished time (yesterday, in 2019), we use the {past simple | present perfect}.
+PART: How do we make it?
+SAY: Read the sentences. Look at the words in *bold*.
+TABLE:
+Present perfect | Past simple
+I *have worked* at night. | I ~worked~ last night.
+She *has seen* that movie. | She ~saw~ it on Friday.
+QUESTIONS:
+Which two words come before _worked_ and _seen_? [have] [has]
+Look: see (1st form) – saw (2nd form) – seen (3rd form). Complete: eat – ate – [eaten]
+RULE:
+Present perfect: I / you / we / they + [have] + 3rd form
+Present perfect: he / she / it + [has] + 3rd form
+Past simple: I / you / he / she / it / we / they + {2nd form | 3rd form}
+PART: Questions and negatives
+TABLE:
+| Present perfect | Past simple
+Question | *Have* you ever *eaten* sushi? | ~Did~ you ~eat~ sushi last night?
+Negative | I *haven’t eaten* sushi. | I ~didn’t eat~ sushi last night.
+QUESTIONS:
+After _have_ and _haven’t_, we use the {3rd form | 1st form}.
+After _did_ and _didn’t_, we use the {1st form | 3rd form}.
+Write the long form: haven’t = [have not] and didn’t = [did not]
+SAY: First we ask: *Have you ever worked at night?* Then we ask for details: ~When was that?~
+RULE: For the details (When? Where? What?), we use the {past simple | present perfect}.
+PART: How do we say it?
+SAY: Listen to your teacher. In speaking, _have_ and _has_ are often short.
+TABLE:
+Long form | Short form | Sound
+I have | I’ve | /aɪv/
+she has | she’s | /ʃiːz/
+QUESTIONS:
+Your teacher will say a sentence. Write the first word: [I’ve] worked at night.
+_She’s worked in a hotel._ Here, _’s_ means {has | is}.
+PART: Check
+SAY: Circle the correct words.
+QUESTIONS:
+I {saw | have seen} Maria yesterday.
+Have you ever {driven | drove} a truck?
+We {moved | have moved} here in 2019.
+She has never {eaten | ate} sushi.
+When {did you start | have you started}?
+SHEET: Practice
+PART: Match
+SAY: Match the questions with the answers. Write the letter on the line.
+MATCH:
+Have you ever been to Canada? = Yes, I have. I went there in 2018.
+Did you work yesterday? = No, I didn’t. It was my day off.
+Has Omar ever driven a truck? = Yes, he has. He drove one at his last job.
+When did you move to New York? = Six years ago.
+Have your parents ever visited you here? = No, they haven’t. The tickets are expensive.
+Did Ana call you last night? = Yes, she did. We talked for an hour.
+PART: What happened?
+SAY: Read each sentence. Then circle the correct answers.
+QUESTIONS:
+Luis has met the mayor. Did Luis meet the mayor? {Yes | No} Do we know when? {No | Yes}
+Sam lost his phone on Friday. Did Sam lose his phone? {Yes | No} Do we know when? {Yes | No}
+Nina has never flown. Did Nina fly last year? {No | Yes} Is flying new for her? {Yes | No}
+Ana has tried Korean food. She tried it last week. Did Ana eat Korean food? {Yes | No} Which sentence says when? {the 2nd | the 1st}
+PART: Have, has or did?
+SAY: Write *have*, *has* or *did* in each gap.
+QUESTIONS:
+[Have] you ever worked at night?
+[Did] you work last night?
+[Has] your sister ever lived in Texas?
+When [did] they arrive?
+[Did] he call you yesterday?
+[Have] your parents ever been to New York?
+PART: Complete the sentences
+SAY: Does the sentence say when? If yes, use the past simple. If no, use the present perfect.
+HELP: be – was/were – been · eat – ate – eaten · go – went – gone · meet – met – met · see – saw – seen
+QUESTIONS:
+I [saw] (see) that movie last night.
+My brother [has never eaten] (never / eat) sushi.
+We [went] (go) to Boston two weeks ago.
+Ana [has met] (meet) three famous people in her life.
+I [talked] (talk) to the manager yesterday.
+I [have been] (be) to Chicago many times.
+PART: Correct or not?
+SAY: Is each sentence correct? Circle Yes or No. If it is not correct, write it correctly.
+QUESTIONS:
+I have seen him yesterday. {No | Yes} [I saw him yesterday.]
+She has never been to Mexico. {Yes | No} [–]
+Have you ever saw a whale? {No | Yes} [Have you ever seen a whale?]
+When have you arrived? {No | Yes} [When did you arrive?]
+We met at work in 2020. {Yes | No} [–]
+He has broke three phones. {No | Yes} [He has broken three phones.]
+PART: About you
+SAY: Finish the sentences so they are true for you.
+WRITE:
+I’ve never
+My best friend has been to
+Last year, I
+Two days ago, I
+PART: Speaking
+SAY: Ask your partner. If the answer is yes, ask more questions: _When was that? Where were you? What happened?_ Write short notes.
+TABLE:
+Have you ever… | Yes or no? | My partner’s story
+worked at night? | Yes / No |
+met a famous person? | Yes / No |
+lost your phone? | Yes / No |
+been late for something important? | Yes / No |
+cooked for more than ten people? | Yes / No |
+NOTE: Tell the class about your partner: “Ana has met a famous person. She met him in a store in 2019.”

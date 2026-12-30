@@ -83,7 +83,7 @@ export const drawTalk = (box: HTMLElement, d: TalkDoc, title: string, sheet: Tal
 export const pagesText = (n: number, long = 'A shorter text fits on one sheet.'): string => n === 1 ? 'Fits on one side of US Letter' : n === 2 ? 'One sheet of US Letter, printed on both sides' : `${n} pages. ${long}`;
 
 /** Opens the print window of the browser with only these pages. */
-export const printPages = async (draw: (box: HTMLElement) => void, name: string): Promise<void> => {
+export const printPages = async (draw: (box: HTMLElement) => void, name: string, /** Something that must be there first, for example letters. */ before?: (doc: Document) => Promise<unknown>): Promise<void> => {
   document.getElementById('ac-print')?.remove();
   const f = document.createElement('iframe'); f.id = 'ac-print'; f.title = 'Pages to print'; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
   f.style.cssText = `position:fixed;left:-3000px;top:0;width:${PAPER_W}px;height:${PAPER_H}px;border:0;opacity:0;pointer-events:none`;
@@ -91,10 +91,10 @@ export const printPages = async (draw: (box: HTMLElement) => void, name: string)
   await new Promise<void>(done => { f.onload = () => done(); document.body.append(f); });
   const inside = f.contentDocument!, style = inside.createElement('style');
   style.textContent = `@page { size: 8.5in 11in; margin: 0; } html, body { margin: 0; background: #fff; } body * { font-family: Arial, Helvetica, sans-serif; }${ACT_CSS} @media print { .cp { height: auto; overflow: visible; } .cp + .cp { break-before: page; } }`;
-  inside.head.append(style); draw(inside.body);
-  const before = document.title; inside.title = document.title = name;   // the name of the file, when you save it as a PDF
+  inside.head.append(style); await before?.(inside); draw(inside.body);
+  const was = document.title; inside.title = document.title = name;   // the name of the file, when you save it as a PDF
   await new Promise(r => setTimeout(r, 60));
-  const win = f.contentWindow!; win.addEventListener('afterprint', () => { document.title = before; window.focus(); }, { once: true });
-  setTimeout(() => { if (document.title === name) document.title = before; }, 60000);
+  const win = f.contentWindow!; win.addEventListener('afterprint', () => { document.title = was; window.focus(); }, { once: true });
+  setTimeout(() => { if (document.title === name) document.title = was; }, 60000);
   win.focus(); win.print();
 };

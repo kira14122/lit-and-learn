@@ -7,25 +7,30 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { BOARD_CSS, BoardIcon } from './boardUi';
 import { BoardView } from './BoardView';
 import { LessonView } from './LessonView';
-import { CrossIcon, CrosswordView } from './CrosswordView';
+import { BoardHome, BoardList } from './BoardHome';
+import type { HomeItem, HomeTool } from './BoardHome';
+import { CrosswordView } from './CrosswordView';
 import { GapView } from './GapView';
 import { TalkView } from './TalkView';
 import { ReadingView } from './ReadingView';
-import { ActIcon } from './activityShell';
-import { LessonIcon, LESSON_CSS } from './lessonParts';
-import { copyOf, LESSONS, newLesson, readLesson } from './lessonData';
+import { GuidedView, VocabView } from './GuidedView';
+import { LESSON_CSS } from './lessonParts';
+import { copyOf, LESSONS, readLesson } from './lessonData';
+import { unitOf } from './guidedLesson';
 import type { LessonDoc } from './lessonData';
 import { PdfFile } from './boardPdf';
 import { cleanComputer, deleteBoard, emptyDoc, forgetPdfs, keepPdf, keepsWork, libraryPdfs, listBoards, loadLesson, newId, readLibraryPdf, sendWaiting, waitingBoards } from './boardStore';
 import type { Board, BoardRow, GetToken, LibraryPdf, PdfRef } from './boardStore';
 
+/** Only these have a unit in the list. */
+const planned = (r: BoardRow) => r.kind === 'guided' || r.kind === 'vocab';
 const TEACHER = 'kira14122@gmail.com';
 const MAX_MB = 50;
 // Files whose titles the class should not see.
 const TESTS = /\b(quiz|quizzes|test|tests|exam|exams|midterm|final|answers?|answer key)\b/i;
 const day = (iso: string): string => {
   const d = new Date(iso), now = new Date(), days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 864e5);
-  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? d.toLocaleDateString('en-GB', { weekday: 'long' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? d.toLocaleDateString('en-US', { weekday: 'long' }) : d.toLocaleDateString('en-US', { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 };
 const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className="bd" translate="no"><style>{BOARD_CSS + LESSON_CSS}</style>{children}</div>;
 
@@ -38,23 +43,25 @@ export default function BoardPage() {
 }
 
 type Use = (ref: PdfRef) => void;
-// The worksheet makers work in the same way: ?c=all is the list of crosswords, ?c=new makes one, ?c=… is one.
-// g is for gap-fills, r for reading, t for speaking and writing.
+// All the tools work in the same way: ?c=all is the list of crosswords, ?c=new makes one, ?c=… is one.
+// r is for reading, w for grammar, v for vocabulary, g for gap-fills, t for speaking and writing. ?b=all is the list of your boards.
 const MAKERS = [
-  { p: 'c', kind: 'crossword', many: 'Crosswords', add: 'New crossword', none: 'Your crosswords appear here.', name: 'Crossword', the: 'crossword', gone: 'Crossword deleted', icon: (size?: number) => <CrossIcon name="grid" size={size} />, View: CrosswordView },
-  { p: 'g', kind: 'gapfill', many: 'Gap-fills', add: 'New gap-fill', none: 'Your gap-fills appear here.', name: 'Gap-fill', the: 'gap-fill', gone: 'Gap-fill deleted', icon: (size?: number) => <ActIcon name="gap" size={size} />, View: GapView },
-  { p: 'r', kind: 'reading', many: 'Readings', add: 'New reading', none: 'Your reading lessons appear here.', name: 'Reading', the: 'reading lesson', gone: 'Reading lesson deleted', icon: (size?: number) => <ActIcon name="read" size={size} />, View: ReadingView },
-  { p: 't', kind: 'talk', many: 'Speaking and writing', add: 'New page', none: 'Your questions and tasks appear here.', name: 'Speaking and writing', the: 'page', gone: 'Page deleted', icon: (size?: number) => <ActIcon name="talk" size={size} />, View: TalkView },
+  { p: 'r', kind: 'reading', name: 'Reading', many: 'Readings', icon: 'read', add: 'New reading', none: 'Your reading lessons appear here.', the: 'reading lesson', gone: 'Reading lesson deleted', View: ReadingView },
+  { p: 'w', kind: 'guided', name: 'Grammar', many: 'Grammar', icon: 'grammar', add: 'New lesson', none: 'Your grammar lessons appear here.', the: 'grammar lesson', gone: 'Grammar lesson deleted', View: GuidedView },
+  { p: 'v', kind: 'vocab', name: 'Vocabulary', many: 'Vocabulary', icon: 'words', add: 'New lesson', none: 'Your vocabulary lessons appear here.', the: 'vocabulary lesson', gone: 'Vocabulary lesson deleted', View: VocabView },
+  { p: 'c', kind: 'crossword', name: 'Crossword', many: 'Crosswords', icon: 'cross', add: 'New crossword', none: 'Your crosswords appear here.', the: 'crossword', gone: 'Crossword deleted', View: CrosswordView },
+  { p: 'g', kind: 'gapfill', name: 'Gap-fill', many: 'Gap-fills', icon: 'gap', add: 'New gap-fill', none: 'Your gap-fills appear here.', the: 'gap-fill', gone: 'Gap-fill deleted', View: GapView },
+  { p: 't', kind: 'talk', name: 'Speaking and writing', many: 'Speaking and writing', icon: 'talk', add: 'New page', none: 'Your questions and tasks appear here.', the: 'page', gone: 'Page deleted', View: TalkView },
 ];
 const Boards: React.FC = () => {
-  const { getToken } = useAuth(), clerk = useClerk(), [params, setParams] = useSearchParams(), id = params.get('b'), lid = params.get('l'), from = params.get('from'), maker = MAKERS.find(m => params.get(m.p)), cid = maker ? params.get(maker.p) : null;
+  const { getToken } = useAuth(), clerk = useClerk(), [params, setParams] = useSearchParams(), bid = params.get('b'), id = bid === 'all' ? null : bid, lid = params.get('l'), from = params.get('from'), maker = MAKERS.find(m => params.get(m.p)), cid = maker ? params.get(maker.p) : null;
   const tokenRef = useRef(getToken); tokenRef.current = getToken;
   const token = useCallback<GetToken>(() => tokenRef.current({ template: 'supabase' }), []);
   const [rows, setRows] = useState<BoardRow[] | null>(null), [failed, setFailed] = useState(false), [toast, setToast] = useState(''), [busy, setBusy] = useState(''), [ask, setAsk] = useState<BoardRow | null>(null), [leaving, setLeaving] = useState(false);
   const [library, setLibrary] = useState<{ use: Use } | null>(null), use = useRef<Use | null>(null), picker = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState<{ key: string; id: string; fresh: Board | null } | null>(id ? { key: id, id, fresh: null } : null);
-  // Grammar lessons: ?l=all is the list, ?l=… is one lesson.
-  const [lesson, setLesson] = useState<{ key: string; id: string; fresh: Board | null; edit: boolean } | null>(lid && lid !== 'all' ? { key: lid, id: lid, fresh: null, edit: false } : null), [making, setMaking] = useState<string | null>(null);
+  // The first grammar lessons, with a timeline: ?l=… is one lesson. They stand in the list of Grammar.
+  const [lesson, setLesson] = useState<{ key: string; id: string; fresh: Board | null; edit: boolean } | null>(lid && lid !== 'all' ? { key: lid, id: lid, fresh: null, edit: false } : null);
   const [made, setMade] = useState<{ key: string; p: string; id: string; edit: boolean } | null>(maker && cid && cid !== 'all' ? { key: newId(), p: maker.p, id: cid, edit: false } : null), wantEdit = useRef(false);
   const hold = useRef<(() => Promise<boolean>) | null>(null), timer = useRef(0);
   const say = useCallback((t: string) => { setToast(t); clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(''), 4500); }, []);
@@ -75,8 +82,10 @@ const Boards: React.FC = () => {
     return () => { off = true; removeEventListener('online', back); };
   }, [open === null, lesson === null, made === null, load, token]);
 
+  /** Board, December 28. A second one on the same day is Board, December 28 (2). */
+  const newName = () => { const n = `Board, ${new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'long' })}`, has = new Set((rows || []).map(r => r.name)); let i = 1; while (has.has(i > 1 ? `${n} (${i})` : n)) i++; return i > 1 ? `${n} (${i})` : n; };
   const start = (b: Board) => { setOpen({ key: b.id, id: b.id, fresh: b }); setParams({ b: b.id }); };
-  const blank = () => start({ id: newId(), name: `Board, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`, pdf: null, doc: emptyDoc('blank'), rev: 0 });
+  const blank = () => start({ id: newId(), name: newName(), pdf: null, doc: emptyDoc('blank'), rev: 0 });
   const withPdf: Use = ref => start({ id: newId(), name: ref.name, pdf: ref, doc: emptyDoc('pdf'), rev: 0 });
 
   const startLesson = (name: string, doc: LessonDoc, edit = true) => { const b: Board = { id: newId(), name, pdf: null, doc: doc as any, rev: 0 }; setLesson({ key: b.id, id: b.id, fresh: b, edit }); setParams({ l: b.id }); };
@@ -118,42 +127,40 @@ const Boards: React.FC = () => {
     try { await clerk.signOut({ redirectUrl: '/board' }); } catch (e) { console.error('Sign out:', e); setBusy(''); say('Not signed out. Check the internet and try again'); }
   };
 
-  const mine = (rows || []).filter(r => r.kind === 'lesson'), boards = rows && rows.filter(r => !r.kind), mades = rows && maker && rows.filter(r => r.kind === maker.kind), Made = made && MAKERS.find(m => m.p === made.p), askMade = ask && MAKERS.find(m => m.kind === ask.kind);
-  // Your own version of a lesson takes the place of the ready-made one.
-  const lessons = [...LESSONS.filter(l => !mine.some(r => r.base === l.key)).map(l => ({ id: l.key, name: l.name, unit: l.doc.unit, row: null as BoardRow | null })), ...mine.map(r => ({ id: r.id, name: r.name, unit: (r.unit || '').trim(), row: r as BoardRow | null }))];
-  const order = (l: { id: string; row: BoardRow | null }) => { const n = LESSONS.findIndex(x => x.key === (l.row ? l.row.base : l.id)); return n < 0 ? 999 : n; };
-  const units = [...new Set(lessons.map(l => l.unit))].sort((a, b) => a && b ? a.localeCompare(b, 'en', { numeric: true }) : a ? -1 : 1);
+  const Made = made && MAKERS.find(m => m.p === made.p), askMade = ask && MAKERS.find(m => m.kind === ask.kind), mine = (rows || []).filter(r => r.kind === 'lesson');
+  /** One line in a list. */
+  const item = (r: BoardRow): HomeItem | null => {
+    const m = MAKERS.find(x => x.kind === r.kind), same = { id: r.id, when: r.waiting ? 'Not sent yet' : day(r.updated_at), warn: r.waiting, remove: () => setAsk(r) };
+    if (m) { const [u, no] = planned(r) ? unitOf(r.unit) : [0, 0]; return { ...same, icon: m.icon, name: r.name || m.name, kind: u ? `${m.name}, Unit ${u}` : m.name, under: u ? `Unit ${u}` : undefined, no: no || undefined, open: () => setParams({ [m.p]: r.id }), edit: () => { wantEdit.current = true; setParams({ [m.p]: r.id }); } }; }
+    if (r.kind === 'lesson') return { ...same, icon: 'grammar', name: r.name || 'No name', kind: 'Grammar', under: 'Older lessons', open: () => setParams({ l: r.id }), copy: () => void copyLesson(r.name, r.id), ...(back(r) ? { back: true, removeName: 'Go back to the original' } : {}) };
+    return r.kind ? null : { ...same, icon: r.pdf ? 'pdf' : 'page', name: r.name || 'No name', kind: r.pdf ? 'PDF' : 'Board', open: () => setParams({ b: r.id }) };
+  };
+  /** Unit 1, Unit 2 and so on, and in each unit your own order. Lessons without a unit stand after them. */
+  const byUnit = (kind: string): HomeItem[] => {
+    const all = (rows || []).filter(r => r.kind === kind).map((r, i) => { const [u, l] = unitOf(r.unit); return { r, i, u: u || 99, l: l || 99 }; }), any = all.some(x => x.u < 99);
+    return all.sort((a, b) => a.u - b.u || (a.u < 99 ? a.l - b.l || (a.r.name || '').localeCompare(b.r.name || '', 'en', { numeric: true }) : 0) || a.i - b.i).flatMap(x => { const y = item(x.r); return y ? [{ ...y, under: y.under ?? (any ? 'No unit yet' : undefined) }] : []; });
+  };
+  const items = (keep: (r: BoardRow) => boolean) => (rows || []).filter(keep).flatMap(r => item(r) ?? []);
+  // Your own version of a ready-made lesson takes its place.
+  const older = (): HomeItem[] => [...LESSONS.filter(l => !mine.some(r => r.base === l.key)).map(l => ({ id: l.key, icon: 'grammar', name: l.name, kind: 'Grammar', when: '', under: 'Older lessons', open: () => setParams({ l: l.key }), copy: () => void copyLesson(l.name, l.key) })), ...items(r => r.kind === 'lesson')];
+  const grammar = maker?.p === 'w' || lid === 'all', list = grammar ? MAKERS[1] : maker, state = { failed, retry: () => void load() };
+  const tool = (p: string, more: Partial<HomeTool> = {}): HomeTool => { const m = MAKERS.find(x => x.p === p)!; return { key: p, name: m.name, icon: m.icon, open: () => setParams({ [p]: 'all' }), ...more }; };
 
   return (<>
     {open ? <BoardView key={open.key} id={open.id} fresh={open.fresh} getToken={token} say={say} hold={hold} addPdf={choose} onSignOut={() => void signOut()}
       onLeave={() => setParams({})} onMoved={n => { setOpen(o => o && { ...o, id: n, fresh: null }); setParams({ b: n }, { replace: true }); }} />
       : lesson ? <LessonView key={lesson.key} id={lesson.id} fresh={lesson.fresh} startEdit={lesson.edit} getToken={token} say={say} hold={hold} onSignOut={() => void signOut()}
-        onReading={from ? () => setParams({ r: from }) : undefined} onLeave={() => setParams({ l: 'all' })} onMoved={n => { setLesson(o => o && { ...o, id: n, fresh: null }); setParams(from ? { l: n, from } : { l: n }, { replace: true }); }} />
+        onReading={from ? () => setParams({ r: from }) : undefined} onLeave={() => setParams({ w: 'all' })} onMoved={n => { setLesson(o => o && { ...o, id: n, fresh: null }); setParams(from ? { l: n, from } : { l: n }, { replace: true }); }} />
       : made && Made ? <Made.View key={made.key} id={made.id} startEdit={made.edit} getToken={token} say={say} hold={hold} onSignOut={() => void signOut()}
         onLeave={() => setParams({ [Made.p]: 'all' })} onMoved={n => { setMade(o => o && { ...o, id: n }); setParams({ [Made.p]: n }, { replace: true }); }} />
-      : maker ? <main className="bd-screen"><div>
-        <div className="bd-sh"><h1>{maker.many}</h1><div style={{ display: 'flex', gap: 10 }}><button type="button" className="bd-btn" onClick={() => setParams({})}><BoardIcon name="back" />Board</button><button type="button" className="bd-btn main" onClick={() => setParams({ [maker.p]: 'new' })}><LessonIcon name="plus" />{maker.add}</button></div></div>
-        {failed ? <p className="bd-grey">The list did not load. <button type="button" className="bd-btn" style={{ marginLeft: 10 }} onClick={() => void load()}>Try again</button></p>
-          : !mades ? <p className="bd-grey">Loading…</p> : !mades.length ? <p className="bd-grey">{maker.none}</p>
-          : mades.map(r => <div className="bd-li" key={r.id}><button type="button" title="Open on the board" onClick={() => setParams({ [maker.p]: r.id })}>{maker.icon()}<span>{r.name || maker.name}</span><small className={r.waiting ? 'warn' : ''}>{r.waiting ? 'Not sent yet' : day(r.updated_at)}</small></button><button type="button" className="bd-btn" style={{ marginRight: 4 }} aria-label={`Edit or print ${r.name}`} onClick={() => { wantEdit.current = true; setParams({ [maker.p]: r.id }); }}>Edit or print</button><button type="button" className="bd-sq" title="Delete" aria-label={`Delete ${r.name}`} onClick={() => setAsk(r)}><BoardIcon name="bin" size={19} /></button></div>)}
-      </div></main>
-      : lid ? <main className="bd-screen"><div>
-        <div className="bd-sh"><h1>Grammar lessons</h1><div style={{ display: 'flex', gap: 10 }}><button type="button" className="bd-btn" onClick={() => setParams({})}><BoardIcon name="back" />Board</button><button type="button" className="bd-btn main" onClick={() => setMaking('')}><LessonIcon name="plus" />New lesson</button></div></div>
-        {failed ? <p className="bd-grey">Your changed lessons did not load. <button type="button" className="bd-btn" style={{ marginLeft: 10 }} onClick={() => void load()}>Try again</button></p> : !rows && <p className="bd-grey">Loading…</p>}
-        {(rows || failed) && units.map(u => <React.Fragment key={u}><h2>{!u ? 'Other' : /^\d/.test(u) ? `Unit ${u}` : u}</h2>{lessons.filter(l => l.unit === u).sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name)).map(l => <div className="bd-li" key={l.id}><button type="button" onClick={() => setParams({ l: l.id })}><LessonIcon name="lesson" /><span>{l.name || 'No name'}</span><small className={l.row?.waiting ? 'warn' : ''}>{l.row ? l.row.waiting ? 'Not sent yet' : 'Edited' : ''}</small></button>
-          <button type="button" className="bd-sq" title="Make a copy" aria-label={`Copy ${l.name}`} onClick={() => void copyLesson(l.name, l.id)}><LessonIcon name="copy" size={19} /></button>{l.row ? <button type="button" className="bd-sq" title={back(l.row) ? 'Go back to the original' : 'Delete'} aria-label={`${back(l.row) ? 'Original of' : 'Delete'} ${l.name}`} onClick={() => setAsk(l.row)}>{back(l.row) ? <LessonIcon name="first" size={19} /> : <BoardIcon name="bin" size={19} />}</button> : <span style={{ width: 46 }} />}</div>)}</React.Fragment>)}
-      </div></main>
-      : <main className="bd-screen"><div>
-        <div className="bd-sh"><h1>Board</h1><button type="button" className="bd-btn" onClick={() => void signOut()}><BoardIcon name="out" />Sign out</button></div>
-        <div className="bd-start" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}><button type="button" onClick={blank}><BoardIcon name="page" size={32} />Blank page</button><button type="button" onClick={() => choose('library', withPdf)}><BoardIcon name="library" size={32} />PDF from My Library</button><button type="button" onClick={() => choose('computer', withPdf)}><BoardIcon name="pdf" size={32} />PDF from this computer</button><button type="button" onClick={() => setParams({ l: 'all' })}><LessonIcon name="lesson" size={32} />Grammar lesson</button>{MAKERS.map(m => <button key={m.p} type="button" onClick={() => setParams({ [m.p]: 'all' })}>{m.icon(32)}{m.name}</button>)}</div>
-        <h2>Continue</h2>
-        {failed ? <p className="bd-grey">Your boards did not load. <button type="button" className="bd-btn" style={{ marginLeft: 10 }} onClick={() => void load()}>Try again</button></p>
-          : !boards ? <p className="bd-grey">Loading…</p> : !boards.length ? <p className="bd-grey">Your boards appear here, ready for another day.</p>
-          : boards.map(r => <div className="bd-li" key={r.id}><button type="button" onClick={() => setParams({ b: r.id })}><BoardIcon name={r.pdf ? 'pdf' : 'page'} /><span>{r.name || 'No name'}</span><small className={r.waiting ? 'warn' : ''}>{r.waiting ? 'Not sent yet' : day(r.updated_at)}</small></button><button type="button" className="bd-sq" title="Delete" aria-label={`Delete ${r.name}`} onClick={() => setAsk(r)}><BoardIcon name="bin" size={19} /></button></div>)}
-      </div></main>}
+      : list ? <BoardList key={list.p} name={list.many} add={list.add} none={list.none} onAdd={() => setParams({ [list.p]: 'new' })} onBack={() => setParams({})} {...state}
+        items={grammar ? rows || failed ? [...byUnit('guided'), ...older()] : null : rows && (list.p === 'v' ? byUnit('vocab') : items(r => r.kind === list.kind))} />
+      : bid ? <BoardList key="b" name="Saved boards" add="Blank page" none="Your boards appear here, ready for another day." onAdd={blank} onBack={() => setParams({})} {...state} items={rows && items(r => !r.kind)} />
+      : <BoardHome {...state} signOut={() => void signOut()} items={rows && items(() => true)}
+        board={[{ key: 'blank', name: 'Blank page', icon: 'page', open: blank }, { key: 'library', name: 'PDF from My Library', icon: 'shelf', open: () => choose('library', withPdf) }, { key: 'computer', name: 'PDF from computer', icon: 'pdf', open: () => choose('computer', withPdf) }, { key: 'boards', name: 'Saved boards', icon: 'boards', open: () => setParams({ b: 'all' }) }]}
+        groups={[{ name: 'Lessons', tools: [tool('r'), tool('w'), tool('v'), { key: 'listening', name: 'Listening', icon: 'listen', soon: true, open: () => say('Listening is not ready yet') }] }, { name: 'Practice', tools: [tool('c'), tool('g'), tool('t', { wide: true })] }]} />}
     <input ref={picker} type="file" accept="application/pdf,.pdf" onChange={picked} style={{ display: 'none' }} />
     {library && <Library token={token} busy={!!busy} onClose={() => setLibrary(null)} onPick={f => void take(() => readLibraryPdf(token, f), f.title || f.file_name || 'PDF', library.use)} />}
-    {making !== null && <Dialog title="New lesson" onClose={() => setMaking(null)}><form onSubmit={e => { e.preventDefault(); if (!making.trim()) return; setMaking(null); startLesson(making.trim(), newLesson('')); }}><input className="bd-in" autoFocus autoComplete="off" maxLength={120} value={making} onChange={e => setMaking(e.target.value)} placeholder="Name, for example: Future perfect" aria-label="Name of the lesson" /><p className="bd-grey" style={{ marginTop: 12 }}>To start from a lesson you like, use the copy button in the list.</p><div className="bd-ends"><button type="button" className="bd-btn" onClick={() => setMaking(null)}>Cancel</button><button type="submit" className="bd-btn main" disabled={!making.trim()}>Make lesson</button></div></form></Dialog>}
     {ask && ask.kind === 'lesson' && <Dialog title={back(ask) ? 'Go back to the original lesson?' : 'Delete this lesson?'} onClose={() => setAsk(null)}><p>{back(ask) ? `Your changes in “${ask.name}” will be deleted for good.` : `“${ask.name}” will be deleted for good.`}</p><div className="bd-ends"><button type="button" className="bd-btn" onClick={() => setAsk(null)}>Cancel</button><button type="button" className="bd-btn red" onClick={() => void remove(ask)}>{back(ask) ? 'Delete my changes' : 'Delete lesson'}</button></div></Dialog>}
     {ask && askMade && <Dialog title={`Delete this ${askMade.the}?`} onClose={() => setAsk(null)}><p>“{ask.name || askMade.name}” will be deleted for good.</p><div className="bd-ends"><button type="button" className="bd-btn" onClick={() => setAsk(null)}>Cancel</button><button type="button" className="bd-btn red" onClick={() => void remove(ask)}>Delete {askMade.the}</button></div></Dialog>}
     {ask && !ask.kind && <Dialog title="Delete this board?" onClose={() => setAsk(null)}><p>“{ask.name}” and your notes on it will be deleted for good.{ask.pdf ? ' If the PDF is in My Library, it stays there.' : ''}</p><div className="bd-ends"><button type="button" className="bd-btn" onClick={() => setAsk(null)}>Cancel</button><button type="button" className="bd-btn red" onClick={() => void remove(ask)}>Delete board</button></div></Dialog>}

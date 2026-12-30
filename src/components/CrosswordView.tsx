@@ -3,6 +3,7 @@
 // puzzle to fill in with the class on the TV.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askAI, wasRateLimited } from '../aiGenerator';
+import { BIG_CSS, FocusButton, grow, Hint, OneClue, SizeButtons, useSize } from './boardBig';
 import { BoardIcon } from './boardUi';
 import { Timer } from './boardExtras';
 import { loadCrossword, newId, Saver, wordLists } from './boardStore';
@@ -18,7 +19,7 @@ const P: Record<string, string> = {
 export const CrossIcon: React.FC<{ name: string; size?: number }> = ({ name, size: s = 22 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none' }}><path d={P[name]} /></svg>;
 
 const SAID: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving…', offline: 'No internet. Kept on this computer', waiting: 'Not sent yet. Kept on this computer', danger: 'Not saved yet. Keep this page open' };
-const CSS = `
+const CSS = `${BIG_CSS}
 .bd .cw-page { flex: 1; min-height: 0; overflow: hidden scroll; background: #F3F6F8; } .bd .cw-cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.05fr); gap: 18px; align-items: start; max-width: 1400px; margin: 0 auto; padding: 20px 20px 70px; }
 .bd .cw-card { background: #fff; border: 1px solid #E1E4ED; border-radius: 16px; } .bd .cw-f { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #CDD2E0; border-radius: 10px; background: #fff; color: #14182F; font-size: 16px; font-weight: 500; } .bd .cw-f:focus { outline: 3px solid #DAD8FA; border-color: #4338CA; }
 .bd .cw-set { display: grid; grid-template-columns: minmax(0,1fr) 96px; gap: 12px; padding: 18px 22px; border-bottom: 1px solid #E1E4ED; } .bd .cw-set label { font-size: 14px; color: #565D78; } .bd .cw-set .cw-f { margin-top: 5px; }
@@ -33,8 +34,13 @@ const CSS = `
 .bd .cw-pop { position: relative; } .bd .cw-pop .bd-menu { right: 0; top: 52px; width: 200px; }
 @media (max-width: 900px) { .bd .cw-cols { grid-template-columns: minmax(0,1fr); } } @media (max-width: 1180px) { .bd .cw-r { grid-template-columns: 128px minmax(0,1fr) 36px 36px; } .bd .cw-r .bd-sq { width: 36px; } } @media (max-width: 520px) { .bd .cw-r { grid-template-columns: 100px minmax(0,1fr) 32px 32px; } .bd .cw-r .bd-sq { width: 32px; } }
 .bd .cw-play { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); background: #fff; } .bd .cw-g { display: grid; place-items: safe center; overflow: auto; padding: 18px; background: #E4E7F0; } .bd .cw-g > div { position: relative; }
-.bd .cw-g button { position: absolute; display: flex; align-items: center; justify-content: center; padding: 0; border: 1.5px solid #14182F; border-radius: 0; background: #fff; color: #1D4ED8; font-weight: 700; line-height: 1; } .bd .cw-g button.w { background: #E8E7FB; } .bd .cw-g button.on { background: #FFE45C; } .bd .cw-g button.bad { color: #C81E1E; text-decoration: line-through; } .bd .cw-g button:focus-visible { outline: none; } .bd .cw-g u { position: absolute; left: 3px; top: 2px; color: #14182F; font-weight: 700; line-height: 1; text-decoration: none; }
-.bd .cw-c { overflow: auto; padding: 16px 24px 30px; } .bd .cw-c h2 { margin: 0 0 6px; font-size: 22px; } .bd .cw-c button + h2 { margin-top: 18px; } .bd .cw-c button { display: flex; gap: 12px; width: 100%; padding: 7px 10px; border: 0; border-radius: 9px; background: none; font-size: clamp(18px, 1.45vw, 28px); line-height: 1.35; text-align: left; overflow-wrap: anywhere; } .bd .cw-c button:hover { background: #F6F7FB; } .bd .cw-c button.on { background: #E8E7FB; } .bd .cw-c button.ok span { color: #08764F; } .bd .cw-c b { flex: none; min-width: 1.5em; font-weight: 700; }
+.bd .cw-g button { position: absolute; display: flex; align-items: center; justify-content: center; padding: 0; border: 1.5px solid #14182F; border-radius: 0; background: #fff; color: #1D4ED8; font-weight: 700; line-height: 1; } .bd .cw-g button.w { background: #E8E7FB; } .bd .cw-g button.on { background: #FFE45C; } .bd .cw-g button.bad { color: #B42318; text-decoration: line-through; } .bd .cw-g button.bad:not(.on) { background: #FFDAD6; } .bd .cw-g button:focus-visible { outline: none; } .bd .cw-g u { position: absolute; left: 3px; top: 2px; color: #14182F; font-weight: 700; line-height: 1; text-decoration: none; }
+.bd .cw-c { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px 30px; } .bd .cw-c h2 { margin: 0 0 6px; font-size: 22px; } .bd .cw-c section + section { margin-top: 18px; } .bd .cw-c button { display: flex; gap: 12px; width: 100%; padding: 7px 10px; border: 0; border-radius: 9px; background: none; font-size: calc(clamp(18px, 1.45vw, 28px) * var(--z, 1) * var(--f, 1)); line-height: 1.35; text-align: left; overflow-wrap: anywhere; } .bd .cw-c button:hover { background: #F6F7FB; } .bd .cw-c button.on { background: #E8E7FB; } .bd .cw-c button.ok:not(.on) { background: #C4F5D3; } .bd .cw-c button.ok span { color: #00521F; } .bd .cw-c b { flex: none; min-width: 1.5em; font-weight: 700; }
+.bd .cw-s { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid #E1E4ED; } .bd .cw-a { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 24px; border-bottom: 1px solid #E1E4ED; }
+/* One thing alone: g = the grid, with the word that the class is doing, s = the definitions. */
+.bd .cw-play.s { grid-template-columns: minmax(0,1fr); } .bd .cw-play.g { grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); } .bd .cw-play.wide.g { grid-template-columns: minmax(0,1.6fr) minmax(0,1fr); } .bd .cw-play.g .cw-c, .bd .cw-play.s .cw-g { display: none; }
+.bd .cw-play.s .cw-s { border: 0; } .bd .cw-play.s .cw-c { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24em), 1fr)); gap: 0 2em; align-content: start; } .bd .cw-play.s .cw-c section { margin: 0; } .bd .cw-play.s .cw-c h2 { font-size: calc(22px * var(--f, 1)); } .bd .cw-c em { margin-left: .5em; font-style: normal; font-weight: 700; }
+.bd .cw-play.pick .cw-g, .bd .cw-play.pick .cw-s { cursor: zoom-in; } .bd .cw-play.pick .cw-g > *, .bd .cw-play.pick .cw-s > * { pointer-events: none; } .bd .cw-play.pick .cw-g:hover, .bd .cw-play.pick .cw-s:hover { outline: 5px solid #4338CA; outline-offset: -5px; background: #F1F0FD; }
 @media (max-width: 760px) { .bd .cw-play { grid-template-columns: minmax(0,1fr); overflow: auto; } }
 `;
 // The browser must not put red lines, or its own ideas, into the words.
@@ -60,6 +66,8 @@ export const CrosswordView: React.FC<Props> = ({ id, startEdit, getToken, say, o
   const [work, setWork] = useState<Work | null>(null), cur = useRef<Work | null>(null), saver = useRef<Saver | null>(null);
   const [state, setState] = useState<SaveState | ''>(''), [phase, setPhase] = useState<'loading' | 'ready' | 'gone' | 'failed'>('loading'), [turn, setTurn] = useState(0);
   const [edit, setEdit] = useState(startEdit || id === 'new'), [menu, setMenu] = useState(false), [pop, setPop] = useState(false), [busy, setBusy] = useState(''), [sheet, setSheet] = useState<Sheet>('a');
+  /** The grid or the definitions alone on the screen. */
+  const [big, setBig] = useState<Big>(''), text = useSize('ll_cross_zoom');
   const past = useRef<{ w: Work; at: number; tag: string }[]>([]), next = useRef<Work[]>([]), floor = useRef(0), [undo, setUndo] = useState(0);
   // The grid has letters from last time. They could be answers, so the page asks before it shows them.
   const [filled, setFilled] = useState(false), letters = () => Object.keys(cur.current!.doc.ent).length > 0;
@@ -110,7 +118,7 @@ export const CrosswordView: React.FC<Props> = ({ id, startEdit, getToken, say, o
   const back = useCallback(() => { if (past.current.length <= floor.current) return; const p = past.current.pop()!; next.current.push(cur.current!); setUndo(past.current.length - floor.current); put(p.w); }, []);
   const again = useCallback(() => { const w = next.current.pop(); if (w) { past.current.push({ w: cur.current!, at: 0, tag: '' }); setUndo(past.current.length - floor.current); put(w); } }, []);
   /** On the TV you can only go back to what the class did, not to your own preparation. And the other way round. */
-  const go = (toEdit: boolean) => { if (toEdit) { past.current.length = Math.min(past.current.length, floor.current); floor.current = 0; } else { floor.current = past.current.length; setFilled(letters()); } next.current = []; setUndo(past.current.length - floor.current); setPop(false); setMenu(false); setEdit(toEdit); };
+  const go = (toEdit: boolean) => { if (toEdit) { past.current.length = Math.min(past.current.length, floor.current); floor.current = 0; } else { floor.current = past.current.length; setFilled(letters()); } next.current = []; setUndo(past.current.length - floor.current); setPop(false); setMenu(false); setBig(''); setEdit(toEdit); };
 
   const add = (list: XItem[], from?: { name: string; level: string }) => {
     if (!list.length) return false; let twice = 0, over = 0, same = 0;
@@ -167,7 +175,7 @@ export const CrosswordView: React.FC<Props> = ({ id, startEdit, getToken, say, o
       const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && k === 'p' && editing.current) { e.preventDefault(); setPop(cur.current!.doc.lay.length > 0); }
       if (ctrl && k === 's') { e.preventDefault(); if (saver.current?.unsent) void saver.current.send(); }
-      if (e.key === 'Escape') { setMenu(false); setPop(false); }
+      if (e.key === 'Escape') { setMenu(false); setPop(false); setBig(''); }
       if (ctrl && (k === 'z' || k === 'y') && !(e.target as HTMLElement).dataset?.own) { e.preventDefault(); if (k === 'y' || e.shiftKey) again(); else back(); }
     };
     addEventListener('keydown', keys); return () => removeEventListener('keydown', keys);
@@ -187,13 +195,13 @@ export const CrosswordView: React.FC<Props> = ({ id, startEdit, getToken, say, o
           <div className="cw-pop"><button type="button" className="bd-btn" disabled={!d.lay.length} aria-expanded={pop} onClick={() => setPop(p => !p)}><CrossIcon name="print" />Print</button>
             {pop && <><div style={{ position: 'fixed', inset: 0, zIndex: 29 }} onClick={() => setPop(false)} /><div className="bd-menu">{[...SHEETS].sort((a, b) => +(b[0] === sheet) - +(a[0] === sheet)).map(([s, l]) => <button key={s} type="button" onClick={() => print(s)}>{s === sheet ? <span><b style={{ fontWeight: 600 }}>{l}</b> <small style={{ display: 'block', fontSize: 14, color: '#565D78' }}>on the screen now</small></span> : l}</button>)}</div></>}</div>
           <button type="button" className="bd-btn main" disabled={!d.lay.length} onClick={() => go(false)}>Open on the board</button></>}
-        {ready && !edit && <><button type="button" className="bd-tb" onClick={() => go(true)} title="Edit or print" aria-label="Edit or print"><CrossIcon name="edit" /></button><Timer /><button type="button" className="bd-tb" onClick={fullScreen} title="Full screen (F11)" aria-label="Full screen"><BoardIcon name="full" /></button></>}
+        {ready && !edit && <><button type="button" className="bd-tb" onClick={() => go(true)} title="Edit or print" aria-label="Edit or print"><CrossIcon name="edit" /></button>{!filled && d.lay.length > 0 && <><FocusButton on={!!big} onClick={() => setBig(b => b ? '' : 'pick')} /><SizeButtons s={text} /></>}<Timer /><button type="button" className="bd-tb" onClick={fullScreen} title="Full screen (F11)" aria-label="Full screen"><BoardIcon name="full" /></button></>}
         <button type="button" className="bd-tb" onClick={() => setMenu(m => !m)} aria-expanded={menu} title="More" aria-label="More"><BoardIcon name="menu" /></button></div>
     </header>
     {menu && <><div style={{ position: 'absolute', inset: 0, zIndex: 29 }} onClick={() => setMenu(false)} /><div className="bd-menu" onClick={() => setMenu(false)}>
       {ready && !edit && <button type="button" onClick={() => go(true)}><CrossIcon name="edit" />Edit or print</button>}<button type="button" onClick={onLeave}><CrossIcon name="grid" />Open another crossword</button><hr /><button type="button" onClick={onSignOut}><BoardIcon name="out" />Sign out</button></div></>}
     {!ready ? <div className="bd-none" style={{ background: '#fff' }}>{phase === 'failed' ? <><h2>The crossword did not open</h2><p className="bd-grey">Nothing is lost. Check the internet and try again.</p><div><button type="button" className="bd-btn main" onClick={() => setTurn(t => t + 1)}>Try again</button><button type="button" className="bd-btn" onClick={onLeave}>All crosswords</button></div></> : phase === 'gone' ? <><h2>This crossword was deleted</h2><div><button type="button" className="bd-btn main" onClick={onLeave}>All crosswords</button></div></> : <p className="bd-grey">Opening the crossword…</p>}</div>
-      : !edit && d.lay.length ? filled ? <div className="bd-none" style={{ background: '#fff' }}><h2>This crossword already has some letters in it</h2><div><button type="button" className="bd-btn main" onClick={() => setFilled(false)}>Continue</button><button type="button" className="bd-btn" onClick={() => { doc(x => ({ ...x, ent: {} })); setFilled(false); }}>Start again</button></div></div> : <Play d={d} doc={doc} say={say} />
+      : !edit && d.lay.length ? filled ? <div className="bd-none" style={{ background: '#fff' }}><h2>This crossword already has some letters in it</h2><div><button type="button" className="bd-btn main" onClick={() => setFilled(false)}>Continue</button><button type="button" className="bd-btn" onClick={() => { doc(x => ({ ...x, ent: {} })); setFilled(false); }}>Start again</button></div></div> : <Play d={d} doc={doc} say={say} big={big} setBig={setBig} zoom={text.zoom} />
       : <div className="cw-page"><div className="cw-cols">
         <Words d={d} doc={doc} add={add} clues={clues} asking={asking} token={token} />
         <section className="cw-card" aria-label="Printed pages"><div className="cw-tabs"><div className="bd-views" role="group" aria-label="Page">{SHEETS.map(([s, l]) => <button key={s} type="button" aria-pressed={s === sheet} onClick={() => setSheet(s)}>{l}</button>)}</div><button type="button" className="bd-btn" disabled={d.items.length < 2} onClick={() => doc(withGrid)}>New layout</button></div>
@@ -241,13 +249,18 @@ const Paper: React.FC<{ d: CrossDoc; title: string; sheet: Sheet }> = ({ d, titl
 };
 
 // ── With the class, on the TV ───────────────────────────────────────────────
-const Play: React.FC<{ d: CrossDoc; doc: Change; say: (t: string) => void }> = ({ d, doc, say }) => {
+type Big = '' | 'pick' | 'g' | 's';
+const Play: React.FC<{ d: CrossDoc; doc: Change; say: (t: string) => void; big: Big; setBig: (b: Big) => void; zoom: number }> = ({ d, doc, say, big, setBig, zoom }) => {
   const across = side(d, false), down = side(d, true), all = [...across, ...down].map(x => x.p), map = cells(d), [H, W] = size(d.items, d.lay);
   const [sel, setSel] = useState({ i: all[0].i, pos: 0 }), [bad, setBad] = useState<Set<string>>(new Set()), [room, setRoom] = useState([0, 0]), box = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
   const p = all.find(x => x.i === sel.i) || all[0], word = (x: Placed) => squares(d.items[x.i].w), n = word(p).length, pos = Math.min(sel.pos, n - 1), spot = at(p, pos);
-  useLayoutEffect(() => { const b = box.current!, see = () => setRoom([b.clientWidth, b.clientHeight]); see(); const o = new ResizeObserver(see); o.observe(b); return () => o.disconnect(); }, []);
-  useEffect(() => { list.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [p.i]);
-  const s = Math.max(26, Math.min(78, Math.floor((room[0] - 40) / W), Math.floor((room[1] - 40) / H))), right = (x: Placed) => [...word(x)].every((c, k) => d.ent[at(x, k)] === c);
+  useLayoutEffect(() => { const b = box.current!, see = () => setRoom([b.offsetWidth, b.offsetHeight]);   // with the scroll bars: a scroll bar must not change the squares
+    see(); const o = new ResizeObserver(see); o.observe(b); if (list.current) o.observe(list.current); return () => o.disconnect(); }, []);
+  // Alone on the screen, the definitions get the biggest letters that fit.
+  useLayoutEffect(() => { const e = list.current; if (!e) return; if (big === 's') grow(e, 3, 1.2); else e.style.removeProperty('--f'); }, [big, d.items, d.ent, room]);
+  useEffect(() => { list.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [p.i, big, zoom]);
+  useEffect(() => { if (big === 'g') box.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [spot, big, zoom]);
+  const s = Math.max(26, Math.min(big === 'g' ? 130 : 78, Math.floor((room[0] - 40) / W), Math.floor((room[1] - 40) / H))) * (big === 'g' ? zoom : 1), right = (x: Placed) => [...word(x)].every((c, k) => d.ent[at(x, k)] === c);
   const write = (keys: string[], f: (k: string, n: number) => string) => { setBad(b => { const c = new Set(b); keys.forEach(k => c.delete(k)); return c; }); doc(x => { const ent = { ...x.ent }; keys.forEach((k, i) => { const v = f(k, i); if (v) ent[k] = v; else delete ent[k]; }); return { ...x, ent }; }, keys.length === 1 ? 'ent' : ''); };
   const move = (k: number) => setSel({ i: p.i, pos: Math.max(0, Math.min(n - 1, k)) });
   const start = (x: Placed) => { const k = [...word(x)].findIndex((_, q) => !d.ent[at(x, q)]); setSel({ i: x.i, pos: Math.max(0, k) }); };
@@ -277,9 +290,11 @@ const Play: React.FC<{ d: CrossDoc; doc: Change; say: (t: string) => void }> = (
   useEffect(() => { const k = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
   const inWord = new Set([...word(p)].map((_, k) => at(p, k)));
   // Clicks never put the keyboard on a button, so Enter always goes to the next word.
-  return <div className="cw-play" onMouseDown={e => { if ((e.target as HTMLElement).closest('button')) e.preventDefault(); }}>
+  const clue = (x: Placed) => <>{d.items[x.i].c.trim() || 'No clue yet'}{parts(d.items[x.i].w)}</>, me = [...across, ...down].find(x => x.p === p)!;
+  const choose = (e: React.MouseEvent) => { if (big !== 'pick') return; e.stopPropagation(); e.preventDefault(); const t = e.target as HTMLElement; if (t.closest('.cw-g')) setBig('g'); else if (t.closest('.cw-s')) setBig('s'); };
+  return <div className={`cw-play ${big}${W > H * 1.25 ? ' wide' : ''}`} style={{ '--z': zoom } as React.CSSProperties} onClickCapture={choose} onMouseDown={e => { if ((e.target as HTMLElement).closest('button')) e.preventDefault(); }}>
     <div className="cw-g" ref={box}><div style={{ width: W * s + 1.5, height: H * s + 1.5 }}>{[...map].map(([k, c]) => { const [r, q] = k.split(',').map(Number); return <button key={k} type="button" tabIndex={-1} aria-label={`Row ${r + 1}, column ${q + 1}${d.ent[k] ? `, ${d.ent[k]}` : ''}`} className={`${inWord.has(k) ? 'w' : ''}${k === spot ? ' on' : ''}${bad.has(k) ? ' bad' : ''}`} style={{ left: q * s, top: r * s, width: s + 1.5, height: s + 1.5, fontSize: s * .56 }} onClick={() => pick(k)}>{d.ent[k] || ''}{c.n && <u style={{ fontSize: Math.max(10, s * .26) }}>{c.n}</u>}</button>; })}</div></div>
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderLeft: '1px solid #E1E4ED' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: '14px 24px', borderBottom: '1px solid #E1E4ED' }}><button type="button" className="bd-btn" onClick={letter}>Show letter</button><button type="button" className="bd-btn main" onClick={whole}>Show word</button><button type="button" className="bd-btn" onClick={check}>Check</button><button type="button" className="bd-btn" onClick={clear}>Clear</button></div>
-      <div className="cw-c" ref={list}>{[across, down].map((l, i) => l.length > 0 && <React.Fragment key={i}><h2>{i ? 'Down' : 'Across'}</h2>{l.map(x => <button key={x.p.i} type="button" tabIndex={-1} className={`${x.p.i === p.i ? 'on' : ''}${right(x.p) ? ' ok' : ''}`} onClick={() => start(x.p)}><b>{x.n}</b><span>{d.items[x.p.i].c.trim() || 'No clue yet'}{parts(d.items[x.p.i].w)}</span></button>)}</React.Fragment>)}</div></div></div>;
+    <div className="cw-s">{big === 'g' && <OneClue name={`${me.n} ${p.down ? 'down' : 'across'}`} clue={<>{d.items[p.i].c.trim() || 'No clue yet'} <small>{parts(d.items[p.i].w).trim() || `(${n} letters)`}</small></>} letters={[...word(p)].map((_, k) => d.ent[at(p, k)] || '')} bad={[...word(p)].map((_, k) => bad.has(at(p, k)))} at={pos} ok={right(p)} onPick={k => pick(at(p, k), p.down)} />}
+      <div className="cw-a"><button type="button" className="bd-btn" onClick={letter}>Show letter</button><button type="button" className="bd-btn main" onClick={whole}>Show word</button><button type="button" className="bd-btn" onClick={check}>Check</button><button type="button" className="bd-btn" onClick={clear}>Clear</button></div>
+      <div className="cw-c" ref={list}>{[across, down].map((l, i) => l.length > 0 && <section key={i}><h2>{i ? 'Down' : 'Across'}</h2>{l.map(x => <button key={x.p.i} type="button" tabIndex={-1} className={`${x.p.i === p.i ? 'on' : ''}${right(x.p) ? ' ok' : ''}`} onClick={() => start(x.p)}><b>{x.n}</b><span>{clue(x.p)}{big === 's' && right(x.p) && <em>{d.items[x.p.i].w}</em>}</span></button>)}</section>)}</div></div>{big === 'pick' && <Hint>Click on the grid or on the definitions</Hint>}</div>;
 };

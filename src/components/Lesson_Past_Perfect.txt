@@ -1,0 +1,150 @@
+TITLE: The Past Perfect
+SHEET: Guided discovery
+PART: What does it mean?
+SAY: Read Rosa's story.
+STORY: Rosa works in Manhattan. Yesterday, her first meeting was at 9:00. She ran to the subway, but she was too late. When Rosa got to the platform, her train had already left. She waited 15 minutes for the next train. When she got to the office, the meeting had already started.
+SAY: Now read these two sentences and answer the questions.
+LIST:
+When Rosa got to the platform, her train *had already left*.
+When she got to the office, the meeting *had already started*.
+TIME:
+in progress, then a short action
+before another past action
+QUESTIONS:
+Was the train there when Rosa got to the platform? {No | Yes}
+Which action was first? {The train left. | Rosa got to the platform.}
+Was Rosa at the office when the meeting started? {No | Yes}
+Did all of this happen in the past? {Yes | No}
+Which picture is right for both sentences? {Picture 2 | Picture 1}
+RULE: The past perfect shows an action that happened {before | after} another past action.
+PART: The form
+SAY: Look at the words in bold and answer the questions.
+LIST:
+I couldn't open the door. I *had left* my keys at work.
+Rosa was late. She *had missed* her train.
+The office was quiet. My coworkers *had gone* to lunch.
+HELP:
+leave - left - left
+miss - missed - missed
+go - went - gone
+QUESTIONS:
+Which word comes before _left_, _missed_, and _gone_? [had]
+Is this word the same after _I_, _she_, and _my coworkers_? {Yes | No}
+Is _gone_ the second form or the third form of _go_? {the third form | the second form}
+RULE: Person or thing + [had] + {third form | second form}
+PART: The negative
+SAY: Look at the words in bold and answer the questions.
+LIST:
+I was hungry at noon. I *had not eaten* breakfast.
+Luis was nervous. He *had not driven* in the city before.
+We got lost. We *had not looked* at the map.
+HELP:
+eat - ate - eaten
+drive - drove - driven
+look - looked - looked
+QUESTIONS:
+Which word comes right after _had_? [not]
+Do we use _didn't_ in these sentences? {No | Yes}
+RULE: Person or thing + had + [not] + {third form | second form}
+PART: The question
+SAY: Look at the words in bold and answer the questions.
+LIST:
+*Had* the train *left* when you got there?
+*Had* the movie *started* when you sat down?
+*Had* you *been* to that restaurant before?
+HELP: be - was/were - been
+QUESTIONS:
+Which word comes first in all the questions? [Had]
+Does _you_ come before or after _had_? {after | before}
+RULE: [Had] + person or thing + third form + ?
+PART: How do we say it?
+SAY: Read the table and say the short forms.
+TABLE:
+Long form | Short form | Sound
+I had | I'd | /aɪd/
+she had | she'd | /ʃid/
+we had | we'd | /wid/
+they had | they'd | /ðeɪd/
+had not | hadn't | /ˈhædnt/
+QUESTIONS:
+What is the short form of _he had_? [he'd]
+What is the short form of _you had_? [you'd]
+She'd gone home. // Does _'d_ mean _had_ or _would_ here? {had | would}
+RULE: When _'d_ comes before a third form, it means {had | would}.
+PART: Check
+SAY: Choose the correct words.
+QUESTIONS:
+When I got to the platform, my train {had | has} already left.
+The office was dark because everyone {had gone | had went} home.
+{Had | Did} the movie started when you got there?
+I was nervous because I {hadn't | didn't} driven in the city before.
+I missed my train, so I {took | had taken} a cab.
+SHEET: Practice
+PART: Match
+SAY: Match the beginnings with the endings.
+MATCH:
+Maria couldn't open her front door because = she had left her keys at work.
+Tom passed his driving test because = he had practiced every day.
+The kids fell asleep in class because = they had stayed up until midnight.
+I knew the end of the movie because = I had seen it before.
+We couldn't get a table because = we hadn't made a reservation.
+PART: What is true?
+SAY: Read each sentence and answer the two questions.
+QUESTIONS:
+When the boss walked in, Ana had already left. // Was Ana there when the boss walked in? {No | Yes} Did Ana leave first? {Yes | No}
+When the boss walked in, Ana left. // Was Ana there when the boss walked in? {Yes | No} Did Ana leave first? {No | Yes}
+Sam had never eaten Thai food before last night. // Did Sam eat Thai food last night? {Yes | No} Did he eat it last year? {No | Yes}
+We got to the theater at 7:30, and the movie hadn't started. // Did the movie start before 7:30? {No | Yes} Did we miss the beginning? {No | Yes}
+PART: One small word
+SAY: Write _had_ or _hadn't_.
+QUESTIONS:
+I couldn't call you because I [had] left my phone at home.
+My clothes were still wet because I [hadn't / had not] put them in the dryer.
+Leo didn't know about the party because nobody [had] told him.
+We were late, but the plane [hadn't / had not] left yet.
+I didn't recognize Nina because I [hadn't / had not] seen her in ten years.
+I got to the store too late. It [had] closed ten minutes earlier.
+PART: The whole verb
+SAY: Write the verbs with _had_ or _hadn't_.
+HELP:
+make - made - made
+eat - ate - eaten
+sleep - slept - slept
+leave - left - left
+do - did - done
+meet - met - met
+QUESTIONS:
+The kitchen smelled great. My roommate [had made] (make) soup.
+Karim was tired because he [hadn't slept / had not slept] (not sleep) well.
+I wasn't hungry at the party because I [had eaten] (eat) a big lunch.
+We walked home because the last bus [had left] (leave).
+The teacher asked for my homework, but I [hadn't done / had not done] (not do) it.
+[Had you met] (you / meet) Paul before, or was that the first time?
+PART: Correct or not?
+SAY: Choose Yes or No, and correct the wrong sentences.
+QUESTIONS:
+When I called, Ana has already left. {No | Yes} [When I called, Ana had already left.]
+I was tired because I had worked all day. {Yes | No} [-]
+Had the rain stopped when you left? {Yes | No} [-]
+At 3:00, we still hadn't ate lunch. {No | Yes} [At 3:00, we still hadn't eaten lunch.]
+He'd never been to Boston before that trip. {Yes | No} [-]
+The phone rang, and I had answered it. {No | Yes} [The phone rang, and I answered it.]
+PART: About you
+SAY: Finish the sentences about yourself.
+WRITE:
+By the age of 18, I had already ...
+Before last year, I had never ...
+I was late one day because I hadn't ...
+When I got home yesterday, I still hadn't ...
+One day, I was very happy because I had just ...
+PART: Speaking
+SAY: Ask your partner and write short notes.
+TABLE:
+Ask your partner | My partner's answer
+What had you already done by 10:00 yesterday morning? |
+What had you learned to do by the age of 10? |
+Think of a day when you were late. What had happened? |
+Think of a day when you were very tired. What had you done that day? |
+Think of a trip that you loved. Had you been there before? |
+SAY: Now tell the class one thing about your partner.
+LIST: By 10:00 yesterday morning, Ali *had* already *cooked* breakfast.

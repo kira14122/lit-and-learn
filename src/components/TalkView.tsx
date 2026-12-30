@@ -2,6 +2,7 @@
 // Speaking and writing: discussion questions and writing tasks from a word list. The AI
 // writes them, and you can change everything. To print, or to show one by one on the TV.
 import React, { useEffect, useRef, useState } from 'react';
+import { BIG_CSS, SizeButtons, useSize } from './boardBig';
 import { ActIcon, askFor, Grow, Preview, QUIET, Frame, SHELL_CSS, useKept } from './activityShell';
 import type { Kept, ViewProps } from './activityShell';
 import { BoardIcon } from './boardUi';
@@ -11,20 +12,20 @@ import type { Ask, TalkDoc } from './activityText';
 import { drawTalk, pagesText, printPages, TALK_SHEETS } from './activityPaper';
 import type { TalkSheet } from './activityPaper';
 
-const CSS = `${SHELL_CSS}
+const CSS = `${SHELL_CSS}${BIG_CSS}
 .bd .tk-r { display: grid; grid-template-columns: 26px minmax(0,1fr) 40px 40px; gap: 4px 6px; padding: 7px 0; border-top: 1px solid #EEF0F5; } .bd .tk-r > b { padding-top: 9px; color: #565D78; font-weight: 600; } .bd .tk-r .bd-sq { width: 40px; height: 42px; } .bd .tk-b { grid-column: 2 / 5; display: grid; grid-template-columns: 128px minmax(0,1fr); gap: 8px; align-items: center; padding-bottom: 4px; } .bd .tk-b label { display: flex; align-items: center; gap: 8px; margin: 0; color: #14182F; font-size: 15px; } .bd .tk-b input[type=checkbox] { width: 19px; height: 19px; margin: 0; accent-color: #4338CA; }
 .bd .tk-add { margin-top: 8px; padding: 8px 0; border: 0; background: none; color: #4338CA; font-weight: 600; } .bd .tk-add:hover { text-decoration: underline; }
-.bd .tk-play { flex: 1; min-height: 0; overflow: auto; background: #fff; } .bd .tk-one { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: clamp(16px, 3.4vh, 38px); padding: 24px 5vw; text-align: center; } .bd .tk-one small { color: #565D78; font-size: clamp(17px, 1.4vw, 28px); font-weight: 500; } .bd .tk-one p { max-width: 24em; font-size: clamp(28px, 3.5vw, 68px); font-weight: 600; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere; } .bd .tk-one p.long { max-width: 34em; font-size: clamp(24px, 2.5vw, 48px); } .bd .tk-one p.s { color: #4338CA; font-size: clamp(22px, 2.3vw, 44px); font-weight: 500; }
-.bd .tk-all { max-width: 1400px; margin: 0 auto; padding: 22px 5vw 40px; font-size: clamp(20px, 1.8vw, 36px); line-height: 1.4; } .bd .tk-all h2 { margin: 14px 0 6px; font-size: 1.05em; } .bd .tk-all div { display: flex; gap: .7em; padding: .34em 0; } .bd .tk-all b { flex: none; min-width: 1.3em; color: #565D78; font-weight: 600; } .bd .tk-all span { overflow-wrap: anywhere; }
+.bd .tk-play { flex: 1; min-height: 0; overflow: auto; background: #fff; } .bd .tk-one { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: clamp(16px, 3.4vh, 38px); padding: 24px 5vw; text-align: center; } .bd .tk-one small { color: #565D78; font-size: calc(clamp(17px, 1.4vw, 28px) * var(--z, 1)); font-weight: 500; } .bd .tk-one p { max-width: 24em; font-size: calc(clamp(28px, 3.5vw, 68px) * var(--z, 1)); font-weight: 600; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere; } .bd .tk-one p.long { max-width: 34em; font-size: calc(clamp(24px, 2.5vw, 48px) * var(--z, 1)); } .bd .tk-one p.s { color: #4338CA; font-size: calc(clamp(22px, 2.3vw, 44px) * var(--z, 1)); font-weight: 500; }
+.bd .tk-all { max-width: 1400px; margin: 0 auto; padding: 22px 5vw 40px; font-size: calc(clamp(20px, 1.8vw, 36px) * var(--z, 1)); line-height: 1.4; } .bd .tk-all h2 { margin: 14px 0 6px; font-size: 1.05em; } .bd .tk-all div { display: flex; gap: .7em; padding: .34em 0; } .bd .tk-all b { flex: none; min-width: 1.3em; color: #565D78; font-weight: 600; } .bd .tk-all span { overflow-wrap: anywhere; }
 `;
 const KIND = { kind: 'talk', one: 'page', first: 'Speaking and writing', start: () => emptyTalk(), read: readTalk, empty: (d: TalkDoc) => ![...d.qs, ...d.ts].some(q => q.t.trim()) };
 type Part = 'qs' | 'ts';
 
 export const TalkView: React.FC<ViewProps> = props => {
-  const s = useKept<TalkDoc>(props, KIND), d = s.work?.doc, [sheet, setSheet] = useState<TalkSheet>('a'), [all, setAll] = useState(false), [start, setStart] = useState(false), title = s.title;
+  const s = useKept<TalkDoc>(props, KIND), d = s.work?.doc, [sheet, setSheet] = useState<TalkSheet>('a'), [all, setAll] = useState(false), [start, setStart] = useState(false), size = useSize('ll_talk_zoom', !s.edit), title = s.title;
   const print = (v: string) => void printPages(b => { drawTalk(b, s.cur.current!.doc, title, v as TalkSheet); }, `${title}${v === 'b' ? ', Version B' : v === 's' ? ', speaking' : v === 'w' ? ', writing' : ''}`).catch(e => { console.error('Print:', e); props.say('The print window did not open. Try again'); });
-  return <><style>{CSS}</style><Frame s={s} many="Speaking and writing" sheets={TALK_SHEETS} now={sheet} onPrint={print} onLeave={props.onLeave} onSignOut={props.onSignOut} play={d && <Play d={d} all={all} start={start} />}
-    tools={<>{d && [...d.qs, ...d.ts].some(q => q.t.trim() && q.s.trim()) && !all && <button type="button" className="bd-btn" aria-pressed={start} onClick={() => setStart(x => !x)}>{start ? 'Hide the start' : 'Show a start'}</button>}<button type="button" className="bd-btn" onClick={() => setAll(a => !a)}>{all ? 'One at a time' : 'Show all'}</button></>}>
+  return <><style>{CSS}</style><Frame s={s} many="Speaking and writing" sheets={TALK_SHEETS} now={sheet} onPrint={print} onLeave={props.onLeave} onSignOut={props.onSignOut} play={d && <Play d={d} all={all} start={start} zoom={size.zoom} />}
+    tools={<>{d && [...d.qs, ...d.ts].some(q => q.t.trim() && q.s.trim()) && !all && <button type="button" className="bd-btn" aria-pressed={start} onClick={() => setStart(x => !x)}>{start ? 'Hide the start' : 'Show a start'}</button>}<button type="button" className="bd-btn" onClick={() => setAll(a => !a)}>{all ? 'One at a time' : 'Show all'}</button><SizeButtons s={size} /></>}>
     {d && <><Asks s={s} d={d} easy={sheet === 'b'} /><section className="ac-card" aria-label="Printed pages"><div className="ac-tabs"><div className="bd-views ac-seg" role="group" aria-label="Page">{TALK_SHEETS.map(([v, l]) => <button key={v} type="button" aria-pressed={v === sheet} onClick={() => setSheet(v)}>{l}</button>)}</div></div>
       <Preview draw={b => drawTalk(b, d, title, sheet)} deps={[d.qs, d.ts, d.words, title, sheet]} text={n => ![...d.qs, ...d.ts].some(q => q.t.trim()) ? 'Your questions appear here.' : pagesText(n, 'With fewer questions or tasks, it fits on one sheet.')} /></section></>}
   </Frame></>;
@@ -71,12 +72,13 @@ const Asks: React.FC<{ s: Kept<TalkDoc>; d: TalkDoc; easy: boolean }> = ({ s, d,
 const Lines: React.FC<{ v: string; on: (v: string) => void }> = ({ v, on }) => <div className="ac-grow" data-v={v}><textarea className="ac-f" rows={1} aria-label="Words of the lesson" placeholder="neighbour, volunteer, look forward to" maxLength={900} {...QUIET} spellCheck={false} value={v} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} onChange={e => on(e.target.value.replace(/\s*[,;]?\s*\n+\s*/g, ', '))} /></div>;
 
 // ── With the class, on the TV ───────────────────────────────────────────────
-const Play: React.FC<{ d: TalkDoc; all: boolean; start: boolean }> = ({ d, all, start }) => {
+const Play: React.FC<{ d: TalkDoc; all: boolean; start: boolean; zoom: number }> = ({ d, all, start, zoom }) => {
+  const z = { '--z': zoom } as React.CSSProperties;
   const Q = d.qs.filter(q => q.t.trim()), T = d.ts.filter(q => q.t.trim()), list = [...Q.map((q, i) => ({ q, l: `Talk with a partner, ${i + 1} of ${Q.length}` })), ...T.map((q, i) => ({ q, l: T.length > 1 ? `Write, ${i + 1} of ${T.length}` : 'Write' }))], [at, setAt] = useState(0), i = Math.max(0, Math.min(at, list.length - 1)), last = list.length - 1;
   const go = (n: number) => setAt(Math.max(0, Math.min(last, i + n))), ref = useRef(go); ref.current = go;
   useEffect(() => { const k = (e: KeyboardEvent) => { if (all || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.bd-menu, .bd-back, .bd-tpop')) return; const n = /^(ArrowRight|PageDown)$/.test(e.key) ? 1 : /^(ArrowLeft|PageUp)$/.test(e.key) ? -1 : 0; if (n) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); ref.current(n); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [all]);
-  if (all) return <div className="tk-play"><div className="tk-all">{[[Q, 'Talk with a partner'], [T, 'Write']].map(([l, h]) => (l as Ask[]).length > 0 && <React.Fragment key={h as string}><h2>{h as string}</h2>{(l as Ask[]).map((q, n) => <div key={n}><b>{n + 1}</b><span>{q.t}</span></div>)}</React.Fragment>)}</div></div>;
+  if (all) return <div className="tk-play" style={z}><div className="tk-all">{[[Q, 'Talk with a partner'], [T, 'Write']].map(([l, h]) => (l as Ask[]).length > 0 && <React.Fragment key={h as string}><h2>{h as string}</h2>{(l as Ask[]).map((q, n) => <div key={n}><b>{n + 1}</b><span>{q.t}</span></div>)}</React.Fragment>)}</div></div>;
   const x = list[i];
-  return <><div className="tk-play"><div className="tk-one"><small>{x.l}</small><p className={x.q.t.length > 110 ? 'long' : ''}>{x.q.t}</p>{start && x.q.s.trim() && <p className="s">{x.q.s}</p>}</div></div>
+  return <><div className="tk-play" style={z} key={i}><div className="tk-one"><small>{x.l}</small><p className={x.q.t.length > 110 ? 'long' : ''}>{x.q.t}</p>{start && x.q.s.trim() && <p className="s">{x.q.s}</p>}</div></div>
     <footer className="tk-foot" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 24px', borderTop: '1px solid #E1E4ED', background: '#fff' }}><button type="button" className="bd-btn" disabled={!i} onClick={() => go(-1)}>Back</button><button type="button" className="bd-btn main" disabled={i >= last} onClick={() => go(1)}>Next</button></footer></>;
 };

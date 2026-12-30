@@ -1,0 +1,119 @@
+TITLE: The Third Conditional
+SHEET: Guided discovery
+PART: What does it mean?
+SAY: Read Sam's story.
+STORY: Yesterday, Sam woke up late. He missed the bus. He was late for work.
+SAY: Now read this sentence. Then answer the questions.
+LIST: *If Sam had woken up early, he would have caught the bus.*
+QUESTIONS:
+Did Sam wake up early? {No | Yes}
+Was Sam late for work? {Yes | No}
+Did Sam catch the bus? {No | Yes}
+Is the sentence in bold about the past or the future? {The past | The future}
+Can Sam change what happened yesterday? {No | Yes}
+RULE:
+We use the third conditional to imagine a different {past | future}.
+This different past is not real. It did not happen.
+PART: The "if" part
+SAY: Read the sentences. Look at the words in *bold*.
+LIST:
+If Sam *had woken* up early, ...
+If I *had studied*, ...
+If we *had left* home early, ...
+QUESTIONS:
+Which word comes before _woken_, _studied_ and _left_? [had]
+_Woken_, _studied_ and _left_ are the third form (wake – woke – woken). Complete: go – went – [gone]
+RULE: If + I / you / he / she / it / we / they + [had] + third form of the verb
+PART: The other part
+SAY: Read the sentences. Look at the words in *bold*.
+LIST:
+..., he *would have caught* the bus.
+..., I *would have passed* the test.
+..., we *would have arrived* on time.
+QUESTIONS: Which two words come before _caught_, _passed_ and _arrived_? [would] [have]
+RULE: I / you / he / she / it / we / they + [would] [have] + third form of the verb
+PART: The negative
+SAY: Read the sentences. Then answer the questions.
+TABLE:
+Real life | Third conditional
+I ate a lot. I felt sick. | If I *hadn't* eaten so much, I *wouldn't have* felt sick.
+QUESTIONS:
+Did I eat a lot? {Yes | No}
+Write the long form: hadn't = [had not]
+Write the long form: wouldn't have = [would not have]
+PART: How do we say it?
+SAY: Listen to your teacher. In speaking, _would have_ is often short.
+TABLE:
+Long form | Short form | Sound
+would have | would've | /ˈwʊdəv/
+had not | hadn't | /ˈhædnt/
+would not | wouldn't | /ˈwʊdnt/
+QUESTIONS:
+Your teacher will say a sentence. Write the missing word: I [would've] passed the test.
+Did you hear the long form or the short form? {short form | long form}
+NOTE: "Would've" sounds like "would of", but we never write "would of". Write "would have" or "would've".
+PART: Check
+SAY: Circle the correct words.
+QUESTIONS:
+If I {had seen | saw} you, I would have said hello.
+If she had studied, she {would have passed | would pass} the exam.
+If we {had left | have left} early, we would have caught the train.
+If he had asked me, I {would have helped | had helped} him.
+If it hadn't rained, we {would have played | would play} soccer.
+SHEET: Practice
+PART: Match
+SAY: Match the beginnings with the endings. Write the letter on the line.
+MATCH:
+If Tom had studied, = he would have passed the test.
+If we had left early, = we would have caught the train.
+If she had seen the car, = she would have stopped.
+If it hadn't rained, = the children would have played outside.
+If you had asked me, = I would have helped you.
+If they had booked a table, = they would have eaten at the restaurant.
+PART: What happened?
+SAY: Read each sentence. Then circle Yes or No for each question.
+QUESTIONS:
+If Omar hadn't eaten the fish, he wouldn't have been sick. Did Omar eat the fish? {Yes | No} Was he sick? {Yes | No}
+If Ana had seen the sign, she would have stopped. Did Ana see the sign? {No | Yes} Did she stop? {No | Yes}
+If Maria hadn't helped Tom, he would have failed the test. Did Maria help Tom? {Yes | No} Did Tom fail the test? {No | Yes}
+If Ali had saved money, he wouldn't have borrowed money from his brother. Did Ali save money? {No | Yes} Did he borrow money from his brother? {Yes | No}
+PART: Had or would have?
+SAY: Write *had* or *would have* in each gap.
+QUESTIONS:
+If I [had] known, I [would have] told you.
+If she [had] studied, she [would have] passed.
+We [would have] arrived on time if we [had] left early.
+If they [had] invited me, I [would have] gone to the party.
+He [would have] been happy if you [had] called him.
+PART: Complete the sentences
+SAY: Put the verbs in the correct form: *had* + third form or *would have* + third form.
+HELP: buy – bought · see – seen · feel – felt · be – been · go – gone · say – said
+QUESTIONS:
+If I [had seen] (see) you, I [would have said] (say) hello.
+If we [had gone] (go) to bed early, we [would have felt] (feel) better.
+She [would have bought] (buy) the dress if it [had been] (be) cheaper.
+If you [had asked] (ask) me, I [would have helped] (help) you.
+PART: Correct or not?
+SAY: Is each sentence correct? Circle Yes or No.
+QUESTIONS:
+If I had studied, I would have passed. {Yes | No}
+If she had called, I would answered. {No | Yes}
+If we had left early, we would of caught the bus. {No | Yes}
+If it hadn't rained, we would have gone to the beach. {Yes | No}
+If he would have known, he would have come. {No | Yes}
+If they had asked, I would have helped. {Yes | No}
+If I seen the movie, I would have liked it. {No | Yes}
+PART: About you
+SAY: Finish the sentences about you. Use *would have* + third form.
+WRITE:
+If I had woken up early today, I
+If I had gone to bed earlier last night, I
+If my friend had visited me last weekend, we
+PART: Speaking
+SAY: Ask your partner the questions. Write your partner's answers.
+TABLE:
+Ask your partner | My partner's answer
+What would you have eaten last night if you had gone to a restaurant? |
+Where would you have gone last summer if you had won some money? |
+What would you have done yesterday if it had been sunny? |
+NOTE: Tell the class one answer: "If Ana had won some money, she would have gone to Paris."
