@@ -1,18 +1,19 @@
 // BoardHome.tsx
 // The start page of the board, and the list behind each tool.
 // It only shows things. What a click does comes from BoardPage.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BoardIcon } from './boardUi';
+import type { PrintSheet } from './guidedPrint';
 import { LessonIcon } from './lessonParts';
 
 export interface HomeTool { key: string; name: string; icon: string; /** Not ready yet. */ soon?: boolean; /** Two places wide, for a long name. */ wide?: boolean; open: () => void }
 export interface HomeGroup { name: string; tools: HomeTool[] }
-export interface HomeItem { id: string; icon: string; name: string; /** What it is, for the Continue list. */ kind: string; when: string; warn?: boolean; /** A heading over it in the list of its tool. */ under?: string; /** The number of the lesson in its unit, in the place of the icon. */ no?: number; open: () => void; edit?: () => void; copy?: () => void; remove?: () => void; removeName?: string; back?: boolean }
+export interface HomeItem { id: string; icon: string; name: string; /** What it is, for the Continue list. */ kind: string; when: string; warn?: boolean; /** A heading over it in the list of its tool. */ under?: string; /** The number of the lesson in its unit, in the place of the icon. */ no?: number; open: () => void; edit?: () => void; copy?: () => void; /** What you can print of it. more = the name of an extra sheet. */ sheets?: (more?: string) => Promise<PrintSheet[]>; remove?: () => void; removeName?: string; back?: boolean }
 
 const P: Record<string, string> = {
   page: 'M3 5h18v14H3z', shelf: 'M4 4h4v16H4zM8 4h4v16H8zM13.500 5.200l3.800-1 4 14.800-3.800 1zM4 8h8', pdf: 'M6 3h9l4 4v14H6zM15 3v5h4M9 13h7M9 17h5', boards: 'M7 8h14v12H7zM17 4H3v12',
   read: 'M12 6c-2-1.500-5-2-9-2v14c4 0 7 .5 9 2 2-1.500 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14', listen: 'M4 14v-2a8 8 0 0 1 16 0v2M4 14h4v6H5.500A1.500 1.500 0 0 1 4 18.500zM20 14h-4v6h2.500a1.500 1.500 0 0 0 1.500-1.500z', grammar: 'm3 6 1.500 1.500L7 5M3 13l1.500 1.500L7 12M3 20l1.500 1.500L7 19M11 6.500h10M11 13.500h10M11 20.500h6', words: 'M3 17 7.500 6 12 17M4.700 13.500h5.600M20.500 10v7M20.500 13.500a3 3.500 0 1 0-6 0 3 3.500 0 0 0 6 0',
-  cross: 'M4 4h16v16H4zM4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16', gap: 'M4 6h16M4 12h4M16 12h4M4 18h9M10 13.500h4', talk: 'M4 5h12v8H9l-3 3v-3H4zM19 9h1v8h-2v3l-3-3H11', glass: 'M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM16 16l4.500 4.500',
+  cross: 'M4 4h16v16H4zM4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16', gap: 'M4 6h16M4 12h4M16 12h4M4 18h9M10 13.500h4', talk: 'M4 5h12v8H9l-3 3v-3H4zM19 9h1v8h-2v3l-3-3H11', down: 'm6 9 6 6 6-6', print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z', glass: 'M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM16 16l4.500 4.500',
 };
 const Icon: React.FC<{ name: string; size?: number }> = ({ name, size = 22 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none' }}><path d={P[name]} /></svg>;
 
@@ -24,11 +25,21 @@ export const HOME_CSS = `
 .bd .hm-r button { position: relative; display: flex; align-items: center; gap: 13px; height: 62px; padding: 0 18px; border: 1px solid #CDD2E0; border-radius: 12px; background: #fff; font-size: 17px; font-weight: 600; line-height: 1.25; text-align: left; } .bd .hm-r svg { color: #4338CA; } .bd .hm-r button:hover { border-color: #4338CA; box-shadow: 0 0 0 1px #4338CA; }
 .bd .hm-r.big button { flex-direction: column; align-items: flex-start; justify-content: space-between; height: clamp(98px, 14.6vh, 124px); padding: 19px 20px 17px; border-radius: 16px; font-size: 20px; } .bd .hm-r .w { grid-column: span 2; }
 .bd .hm-r em { position: absolute; right: 18px; top: 20px; color: #565D78; font-size: 15px; font-style: normal; font-weight: 500; } .bd .hm-r .soon, .bd .hm-r .soon svg { color: #6A718B; } .bd .hm-r .soon { border-color: #E1E4ED; background: #FAFBFD; }
-.bd .hm-l { margin-top: 6px; border-bottom: 1px solid #E1E4ED; } .bd .hm-l .bd-li > button:first-child { min-height: 56px; min-width: 0; font-size: 17px; } .bd .hm-l .bd-li svg { color: #565D78; } .bd .hm-l .k { flex: none; width: 178px; font-size: 16px; font-weight: 500; color: #565D78; } .bd .hm-l .no { flex: none; width: 22px; color: #4338CA; font-size: 18px; font-weight: 700; text-align: center; } .bd .hm-l small { width: 142px; text-align: right; } .bd .hm-l .bd-li .bd-btn { height: 40px; margin-right: 4px; padding: 0 14px; font-size: 16px; }
-.bd .hm-m { margin-top: 16px; } .bd .hm-e { padding: 14px 0; color: #565D78; } .bd .hm-e .bd-btn { margin-left: 12px; } .bd .hm-l + .hm-u, .bd .hm-u { margin: 30px 0 0; }
+.bd .hm-l { margin-top: 6px; border-bottom: 1px solid #E1E4ED; } .bd .hm-l .bd-li > button:first-child { min-height: 56px; min-width: 0; font-size: 17px; } .bd .hm-l .bd-li svg { color: #565D78; } .bd .hm-l .k { flex: none; width: 178px; font-size: 16px; font-weight: 500; color: #565D78; } .bd .hm-l small { width: 142px; text-align: right; } .bd .hm-l .bd-li .bd-btn { height: 40px; margin-right: 4px; padding: 0 14px; font-size: 16px; }
+.bd .hm-m { margin-top: 16px; } .bd .hm-e { padding: 14px 0; color: #565D78; } .bd .hm-e .bd-btn { margin-left: 12px; }
+/* Grammar and Vocabulary: a card for each unit, and one line for each lesson with its extra practice. */
+.bd .un { margin-top: 18px; border: 1px solid #D5D9E6; border-radius: 16px; background: #fff; } .bd .un-h { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 0 22px 0 18px; border: 0; border-radius: 15px; background: #F5F5FD; text-align: left; } .bd .un-h[aria-expanded=true] { border-radius: 15px 15px 0 0; } .bd .un-h:hover { background: #ECEBFB; }
+.bd .un-h svg { color: #4338CA; transition: transform .15s; } .bd .un-h[aria-expanded=false] svg { transform: rotate(-90deg); } .bd .un-h h2 { font-size: 21px; } .bd .un-h span { margin-left: auto; color: #565D78; font-size: 16px; font-weight: 500; } .bd .un.q .un-h { background: #F7F8FB; } .bd .un.q .un-h h2, .bd .un.q .un-h svg { color: #565D78; }
+.bd .un-r { position: relative; display: flex; align-items: center; gap: 10px; min-height: 68px; padding: 0 12px 0 0; border-top: 1px solid #E1E4ED; } .bd .un-r:hover { background: #FAFAFE; } .bd .un-r:last-child { border-radius: 0 0 15px 15px; }
+.bd .un-r > .o { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 16px; padding: 10px 8px 10px 18px; border: 0; background: none; font-size: 19px; font-weight: 600; line-height: 1.3; text-align: left; } .bd .un-r > .o > span { overflow-wrap: anywhere; } .bd .un-r > .o:hover > span { color: #372EB0; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.bd .un-r .no { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: #E9E7FC; color: #372EB0; font-size: 19px; font-weight: 700; } .bd .un-r .no svg { color: #565D78; } .bd .un-r .no.none { background: #F0F1F6; } .bd .un-r small { flex: none; color: #8A5300; font-size: 15px; font-weight: 600; }
+.bd .un-r .bd-btn { flex: none; height: 42px; padding: 0 15px; font-size: 16px; } .bd .un-r .bd-btn.x { border-color: #C9C4F6; background: #F5F5FD; color: #372EB0 !important; } .bd .un-r .bd-btn.x:hover { background: #E9E7FC; } .bd .un-m { position: relative; flex: none; } .bd .un-m .bd-menu { top: 48px; right: 0; width: max-content; min-width: 230px; max-width: min(420px, 80vw); } .bd .un-m .bd-menu button { height: auto; min-height: 46px; padding: 8px 14px; font-size: 16px; } .bd .un-m .bd-menu svg { color: #565D78; } .bd .un-m .bd-btn { gap: 8px; } .bd .un-m .bd-menu.pr { display: grid; grid-template-columns: auto auto; gap: 0 8px; padding: 10px; } .bd .un-m .bd-menu.pr.one { grid-template-columns: auto; } .bd .un-m .bd-menu.up { top: auto; bottom: 48px; } .bd .un-m .pr b { display: block; padding: 6px 14px 4px; color: #565D78; font-size: 14.500px; font-weight: 600; } .bd .un-m .pr button { min-height: 42px; white-space: nowrap; } .bd .un-m .pr .a { color: #372EB0; background: #F1F0FD; } .bd .un-m .pr .a:hover { background: #E3E0FB; } .bd .un-m .pr p { margin: 0; padding: 12px 14px; font-size: 16px; }
+.bd .un-m .bd-menu .red, .bd .un-m .bd-menu .red svg { color: #B42318; }
+.bd .un .bd-li { padding: 0 12px 0 10px; } .bd .un .bd-li > button:first-child { min-height: 56px; font-size: 17px; } .bd .un .bd-li svg { color: #565D78; } .bd .un .bd-li:last-child { border-radius: 0 0 15px 15px; }
+@media (max-width: 820px) { .bd .un-r { flex-wrap: wrap; padding: 0 12px 12px; } .bd .un-r > .o { flex: 1 0 100%; padding: 12px 0 4px; } .bd .un-m { position: static; } .bd .un-m .bd-menu, .bd .un-m .bd-menu.up { top: calc(100% - 8px); bottom: auto; left: 12px; right: auto; } } @media (max-width: 480px) { .bd .un-m .bd-menu.pr { grid-template-columns: auto; } }
 @media (max-width: 820px) { .bd .hm-r { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .bd .hm-r button { padding: 0 14px; font-size: 16px; } .bd .hm-r.big button { padding: 15px 14px; font-size: 18px; } .bd .hm-l .k { display: none; } .bd .hm-l small { width: auto; } .bd .hm-t { flex-wrap: wrap; } .bd .hm-q { order: 3; width: 100%; } }
 `;
-const Row: React.FC<{ x: HomeItem; kind: boolean }> = ({ x, kind }) => <div className="bd-li"><button type="button" onClick={x.open}>{x.no && !kind ? <b className="no" title={`Lesson ${x.no}`}>{x.no}</b> : <Icon name={x.icon} />}<span>{x.name}</span>{kind && <span className="k">{x.kind}</span>}<small className={x.warn ? 'warn' : ''}>{x.when}</small></button>
+const Row: React.FC<{ x: HomeItem; kind: boolean }> = ({ x, kind }) => <div className="bd-li"><button type="button" onClick={x.open}><Icon name={x.icon} /><span>{x.name}</span>{kind && <span className="k">{x.kind}</span>}<small className={x.warn ? 'warn' : ''}>{x.when}</small></button>
   {x.edit && !kind && <button type="button" className="bd-btn" aria-label={`Edit or print ${x.name}`} onClick={x.edit}>Edit or print</button>}
   {x.copy && !kind && <button type="button" className="bd-sq" title="Make a copy" aria-label={`Copy ${x.name}`} onClick={x.copy}><LessonIcon name="copy" size={19} /></button>}
   {x.remove ? <button type="button" className="bd-sq" title={x.removeName ?? 'Delete'} aria-label={`${x.removeName ?? 'Delete'} ${x.name}`} onClick={x.remove}>{x.back ? <LessonIcon name="first" size={19} /> : <BoardIcon name="bin" size={19} />}</button> : !kind && <i style={{ width: 46 }} />}</div>;
@@ -47,10 +58,53 @@ export const BoardHome: React.FC<{ board: HomeTool[]; groups: HomeGroup[]; items
     {list.length < found.length && <button type="button" className="bd-btn hm-m" onClick={() => setMore(true)}>Show all {found.length}</button>}</div></main>;
 };
 
+/** A lesson and its extra practice. */
+interface Pair { x: HomeItem; more: HomeItem[] }
+const EXTRA = /\bmore\s+practice\b(\s*\d+)?/i, plain = (s: string) => s.replace(EXTRA, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** "Stative Verbs: More Practice" belongs to "Stative Verbs": the same unit, and the same number or the same name. Without its lesson it has its own line. */
+const pairs = (l: HomeItem[]): Pair[] => {
+  const main = l.filter(x => !EXTRA.test(x.name)).map((x): Pair => ({ x, more: [] })), alone: HomeItem[] = [];
+  l.filter(x => EXTRA.test(x.name)).forEach(e => { const near = main.filter(m => !!m.x.no && m.x.no === e.no), same = (a: Pair[]) => a.find(m => plain(m.x.name) === plain(e.name)), to = same(near) ?? near[0] ?? same(main.filter(m => !m.x.no || !e.no)); if (to) to.more.push(e); else alone.push(e); });
+  const at = (p: Pair) => l.indexOf(p.x); return [...main, ...alone.map((x): Pair => ({ x, more: [] }))].sort((a, b) => at(a) - at(b));
+};
+/** Print: every sheet of the lesson and of its extra practice, one by one or all together. */
+type Print = (list: PrintSheet[], name: string) => Promise<void>;
+const PrintMenu: React.FC<{ get: () => Promise<PrintSheet[]>; name: string; up: boolean; onPrint: Print; close: () => void }> = ({ get, name, up, onPrint, close }) => {
+  const [l, setL] = useState<PrintSheet[] | null>(null), [bad, setBad] = useState(false), first = useRef(get);
+  useEffect(() => { let on = true; first.current().then(x => { if (on) setL(x); }, e => { console.error('Print, loading:', e); if (on) setBad(true); }); return () => { on = false; }; }, []);
+  const group = (head: string, all: string, s: PrintSheet[]) => { const every = s.filter(y => !y.both); return s.length > 0 && <div><b>{head}</b>{every.length > 1 && <button type="button" className="a" onClick={() => { close(); void onPrint(every, `${name}, ${all.toLowerCase()}`); }}>{all}</button>}{s.map(y => <button key={y.key} type="button" onClick={() => { close(); void onPrint([y], `${name}, ${y.name}`); }}>{y.name}</button>)}</div>; };
+  const work = l?.filter(y => !y.answers) ?? [], keys = l?.filter(y => y.answers) ?? [];
+  return <div className={`bd-menu pr${up ? ' up' : ''}${work.length && keys.length ? '' : ' one'}`}>{bad ? <p role="alert">It did not load. Check the internet and try again.</p> : !l ? <p>Loading…</p> : !l.length ? <p>This lesson is empty.</p> : <>{group('For the class', 'All the worksheets', work)}{group('For you', 'All the answers', keys)}</>}</div>;
+};
+const Lesson: React.FC<{ p: Pair; menu: string; setMenu: (m: string) => void; onPrint: Print }> = ({ p: { x, more }, menu, setMenu, onPrint }) => {
+  const [up, setUp] = useState(false);
+  const extra = (i: number) => `More practice${more.length > 1 ? ` ${i + 1}` : ''}`, wait = [x, ...more].find(y => y.warn), all = [{ y: x, t: 'The lesson' }, ...more.map((y, i) => ({ y, t: extra(i) }))], key = (k: string) => `${k}${x.id}`, flip = (k: string) => setMenu(menu === key(k) ? '' : key(k));
+  return <div className="un-r"><button type="button" className="o" title="Open on the board" onClick={x.open}><b className={`no${x.no ? '' : ' none'}`}>{x.no ? <span aria-label={`Lesson ${x.no}`}>{x.no}</span> : <Icon name={x.icon} size={20} />}</b><span>{x.name}</span></button>
+    {wait && <small>{wait.when}</small>}
+    {more.map((y, i) => <button key={y.id} type="button" className="bd-btn x" title={`Open on the board: ${y.name}`} onClick={y.open}>{extra(i)}</button>)}
+    {x.sheets && <div className="un-m"><button type="button" className="bd-btn" aria-label={`Print ${x.name}`} aria-haspopup="menu" aria-expanded={menu === key('p')} onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setUp(innerHeight - r.bottom < 270 && r.top > 280); flip('p'); }}><Icon name="print" size={19} />Print</button>
+      {menu === key('p') && <PrintMenu name={x.name} up={up} onPrint={onPrint} close={() => setMenu('')} get={async () => (await Promise.all([x.sheets!(), ...more.map((y, i) => y.sheets!(extra(i)))])).flat()} />}</div>}
+    {x.edit && <div className="un-m"><button type="button" className="bd-btn" aria-label={`Edit ${x.name}`} aria-haspopup={more.length ? 'menu' : undefined} aria-expanded={more.length ? menu === key('e') : undefined} onClick={() => { if (more.length) flip('e'); else x.edit!(); }}>Edit</button>
+      {menu === key('e') && <div className="bd-menu">{all.map(({ y, t }) => <button key={y.id} type="button" onClick={() => { setMenu(''); y.edit?.(); }}>{t}</button>)}</div>}</div>}
+    <div className="un-m"><button type="button" className="bd-sq" title="Delete" aria-label={`Delete ${x.name}`} aria-haspopup={more.length ? 'menu' : undefined} aria-expanded={more.length ? menu === key('d') : undefined} onClick={() => { if (more.length) flip('d'); else x.remove?.(); }}><BoardIcon name="bin" size={19} /></button>
+      {menu === key('d') && <div className="bd-menu">{all.map(({ y, t }) => <button key={y.id} type="button" className="red" onClick={() => { setMenu(''); y.remove?.(); }}><BoardIcon name="bin" size={19} />Delete {t === 'The lesson' ? 'the lesson' : t.toLowerCase()}</button>)}</div>}</div></div>;
+};
+const OLD = 'Older lessons', NONE = 'No unit yet';
+/** The units, each in a card that opens and closes. The browser remembers which ones you closed, and with how many sheets: a new lesson opens its unit again. */
+const Units: React.FC<{ name: string; items: HomeItem[]; onPrint: Print }> = ({ name, items, onPrint }) => {
+  const store = `ll_units_${name}`, [shut, setShut] = useState<Record<string, number>>(() => { try { const x = JSON.parse(localStorage.getItem(store) || '{}'); return x && typeof x === 'object' ? x : {}; } catch { return {}; } }), [menu, setMenu] = useState('');
+  useEffect(() => { try { localStorage.setItem(store, JSON.stringify(shut)); } catch { /* a private window */ } }, [store, shut]);
+  useEffect(() => { if (!menu) return; const off = (e: Event) => { if (e.type === 'keydown' ? (e as KeyboardEvent).key === 'Escape' : !(e.target as HTMLElement)?.closest?.('.un-m')) setMenu(''); }; addEventListener('pointerdown', off); addEventListener('keydown', off); return () => { removeEventListener('pointerdown', off); removeEventListener('keydown', off); }; }, [menu]);
+  return <>{[...new Set(items.map(x => x.under || ''))].map((h, i) => {
+    const l = items.filter(x => (x.under || '') === h), old = h === OLD, p = old ? [] : pairs(l), n = old ? l.length : p.length, was = shut[h], open = typeof was === 'number' ? l.length > was : !(old && items.length > l.length);
+    return <section key={h} className={`un${old || h === NONE ? ' q' : ''}`}><button type="button" className="un-h" aria-expanded={open} aria-controls={`un${i}`} onClick={() => { setMenu(''); setShut(s => ({ ...s, [h]: open ? l.length : -1 })); }}><Icon name="down" /><h2>{h || 'Lessons'}</h2><span>{n} {n === 1 ? 'lesson' : 'lessons'}</span></button>
+      {open && <div id={`un${i}`}>{old ? l.map(x => <Row key={x.id} x={x} kind={false} />) : p.map(y => <Lesson key={y.x.id} p={y} menu={menu} setMenu={setMenu} onPrint={onPrint} />)}</div>}</section>;
+  })}</>;
+};
+
 /** Everything you made with one tool. */
-export const BoardList: React.FC<{ name: string; add: string; onAdd: () => void; onBack: () => void; none: string; items: HomeItem[] | null; failed: boolean; retry: () => void }> = ({ name, add, onAdd, onBack, none, items, failed, retry }) => {
-  const heads = [...new Set((items || []).map(x => x.under || ''))];   // in the order in which they come
+export const BoardList: React.FC<{ name: string; add: string; onAdd: () => void; onBack: () => void; none: string; items: HomeItem[] | null; failed: boolean; retry: () => void; /** The lessons have units, and you can print them here. */ units?: Print }> = ({ name, add, onAdd, onBack, none, items, failed, retry, units }) => {
   return <main className="hm"><style>{HOME_CSS}</style><div>
     <header className="hm-t"><button type="button" className="bd-btn" onClick={onBack}><BoardIcon name="back" />Board</button><h1 style={{ marginLeft: 8 }}>{name}</h1><button type="button" className="bd-btn main" onClick={onAdd}><LessonIcon name="plus" />{add}</button></header>
-    {failed && <State failed retry={retry} />}{!items ? !failed && <State failed={false} retry={retry} /> : !items.length ? <p className="hm-e">{none}</p> : heads.map(h => <React.Fragment key={h}>{h && <h2 className="hm-u">{h}</h2>}<div className="hm-l">{items.filter(x => (x.under || '') === h).map(x => <Row key={x.id} x={x} kind={false} />)}</div></React.Fragment>)}</div></main>;
+    {failed && <State failed retry={retry} />}{!items ? !failed && <State failed={false} retry={retry} /> : !items.length ? <p className="hm-e">{none}</p> : units ? <Units name={name} items={items} onPrint={units} /> : <div className="hm-l">{items.map(x => <Row key={x.id} x={x} kind={false} />)}</div>}</div></main>;
 };

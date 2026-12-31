@@ -88,7 +88,7 @@ export const ready = (d: GuidedDoc, w: Which, i: number): Ready => {
     if (p.t === 'gap') { ans.push({ gap: /^[-–—]$/.test(p.s) ? 'correct' : p.s }); return { t: 'a', n: ans.length - 1 }; }
     if (p.t === 'pick') { const o = on && p.o.length > 2 ? mix(p.o.slice(1), seed + ans.length * 17) : p.o.length === 2 ? (place[nth++] ? [p.o[1], p.o[0]] : p.o) : mix(p.o, seed + ans.length * 17); if (on && p.o.length > 2) o.splice(Math.min(letter[abc] ?? 0, o.length), 0, p.o[0]); ans.push({ o, a: o.indexOf(p.o[0]) }); return { t: 'a', n: ans.length - 1 }; }
     // Two questions about one sentence: some room between them.
-    return p.t === 'x' && at && all[at - 1].t === 'pick' && p.s.includes('?') ? { t: p.t, s: p.s.replace(/^ (?=\p{Lu})/u, '\u2003') } : p;
+    return p.t === 'x' && at && all[at - 1].t === 'pick' && p.s.includes('?') && /[?.!]\s*$/.test(String((all[at - 2] as { s?: string } | undefined)?.s ?? '')) ? { t: p.t, s: p.s.replace(/^ (?=\p{Lu})/u, '\u2003') } : p;
   });
   const b = P.b.map((b, bi) => {
     if (b.k === 'help') { const l = helps(b.l, d.kind === 'vocab'); return { k: b.k, l: (w === 'p' ? helpOrder(l, P, seed + bi) : l).map(x => [cell(x)]) }; }

@@ -17,6 +17,8 @@ import { GuidedView, VocabView } from './GuidedView';
 import { LESSON_CSS } from './lessonParts';
 import { copyOf, LESSONS, readLesson } from './lessonData';
 import { unitOf } from './guidedLesson';
+import { lessonSheets, printSheets, warmUp } from './guidedPrint';
+import type { PrintSheet } from './guidedPrint';
 import type { LessonDoc } from './lessonData';
 import { PdfFile } from './boardPdf';
 import { cleanComputer, deleteBoard, emptyDoc, forgetPdfs, keepPdf, keepsWork, libraryPdfs, listBoards, loadLesson, newId, readLibraryPdf, sendWaiting, waitingBoards } from './boardStore';
@@ -127,11 +129,13 @@ const Boards: React.FC = () => {
     try { await clerk.signOut({ redirectUrl: '/board' }); } catch (e) { console.error('Sign out:', e); setBusy(''); say('Not signed out. Check the internet and try again'); }
   };
 
+  // One print window at a time.
+  const printing = useRef(false), print = async (l: PrintSheet[], name: string) => { if (printing.current) return; printing.current = true; say('Opening the print window…'); try { await printSheets(l, name); setToast(''); } catch (e) { console.error('Print:', e); say('The print window did not open. Try again'); } finally { printing.current = false; } };
   const Made = made && MAKERS.find(m => m.p === made.p), askMade = ask && MAKERS.find(m => m.kind === ask.kind), mine = (rows || []).filter(r => r.kind === 'lesson');
   /** One line in a list. */
   const item = (r: BoardRow): HomeItem | null => {
     const m = MAKERS.find(x => x.kind === r.kind), same = { id: r.id, when: r.waiting ? 'Not sent yet' : day(r.updated_at), warn: r.waiting, remove: () => setAsk(r) };
-    if (m) { const [u, no] = planned(r) ? unitOf(r.unit) : [0, 0]; return { ...same, icon: m.icon, name: r.name || m.name, kind: u ? `${m.name}, Unit ${u}` : m.name, under: u ? `Unit ${u}` : undefined, no: no || undefined, open: () => setParams({ [m.p]: r.id }), edit: () => { wantEdit.current = true; setParams({ [m.p]: r.id }); } }; }
+    if (m) { const [u, no] = planned(r) ? unitOf(r.unit) : [0, 0]; return { ...same, icon: m.icon, name: r.name || m.name, kind: u ? `${m.name}, Unit ${u}` : m.name, under: u ? `Unit ${u}` : undefined, no: no || undefined, open: () => setParams({ [m.p]: r.id }), edit: () => { wantEdit.current = true; setParams({ [m.p]: r.id }); }, ...(planned(r) ? { sheets: (more?: string) => { warmUp(); return lessonSheets(token, r.id, r.kind as 'guided' | 'vocab', more); } } : {}) }; }
     if (r.kind === 'lesson') return { ...same, icon: 'grammar', name: r.name || 'No name', kind: 'Grammar', under: 'Older lessons', open: () => setParams({ l: r.id }), copy: () => void copyLesson(r.name, r.id), ...(back(r) ? { back: true, removeName: 'Go back to the original' } : {}) };
     return r.kind ? null : { ...same, icon: r.pdf ? 'pdf' : 'page', name: r.name || 'No name', kind: r.pdf ? 'PDF' : 'Board', open: () => setParams({ b: r.id }) };
   };
@@ -153,7 +157,7 @@ const Boards: React.FC = () => {
         onReading={from ? () => setParams({ r: from }) : undefined} onLeave={() => setParams({ w: 'all' })} onMoved={n => { setLesson(o => o && { ...o, id: n, fresh: null }); setParams(from ? { l: n, from } : { l: n }, { replace: true }); }} />
       : made && Made ? <Made.View key={made.key} id={made.id} startEdit={made.edit} getToken={token} say={say} hold={hold} onSignOut={() => void signOut()}
         onLeave={() => setParams({ [Made.p]: 'all' })} onMoved={n => { setMade(o => o && { ...o, id: n }); setParams({ [Made.p]: n }, { replace: true }); }} />
-      : list ? <BoardList key={list.p} name={list.many} add={list.add} none={list.none} onAdd={() => setParams({ [list.p]: 'new' })} onBack={() => setParams({})} {...state}
+      : list ? <BoardList key={list.p} name={list.many} add={list.add} none={list.none} onAdd={() => setParams({ [list.p]: 'new' })} onBack={() => setParams({})} units={grammar || list.p === 'v' ? print : undefined} {...state}
         items={grammar ? rows || failed ? [...byUnit('guided'), ...older()] : null : rows && (list.p === 'v' ? byUnit('vocab') : items(r => r.kind === list.kind))} />
       : bid ? <BoardList key="b" name="Saved boards" add="Blank page" none="Your boards appear here, ready for another day." onAdd={blank} onBack={() => setParams({})} {...state} items={rows && items(r => !r.kind)} />
       : <BoardHome {...state} signOut={() => void signOut()} items={rows && items(() => true)}
