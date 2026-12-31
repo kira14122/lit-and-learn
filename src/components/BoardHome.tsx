@@ -60,11 +60,12 @@ export const BoardHome: React.FC<{ board: HomeTool[]; groups: HomeGroup[]; items
 
 /** A lesson and its extra practice. */
 interface Pair { x: HomeItem; more: HomeItem[] }
-const EXTRA = /\bmore\s+practice\b(\s*\d+)?/i, plain = (s: string) => s.replace(EXTRA, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-/** "Stative Verbs: More Practice" belongs to "Stative Verbs": the same unit, and the same number or the same name. Without its lesson it has its own line. */
+const EXTRA = /(?:\bmore\s+practice\b|[?!:.,(–—-]\s*challenge\b\)?)(\s*\d+)?/i, HARD = /[?!:.,(–—-]\s*challenge\b/i, plain = (s: string) => s.replace(EXTRA, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** "Stative Verbs: More Practice" and "Stative Verbs: Challenge" belong to "Stative Verbs": the same unit, and the same number or the same name. Without its lesson it has its own line. */
 const pairs = (l: HomeItem[]): Pair[] => {
   const main = l.filter(x => !EXTRA.test(x.name)).map((x): Pair => ({ x, more: [] })), alone: HomeItem[] = [];
   l.filter(x => EXTRA.test(x.name)).forEach(e => { const near = main.filter(m => !!m.x.no && m.x.no === e.no), same = (a: Pair[]) => a.find(m => plain(m.x.name) === plain(e.name)), to = same(near) ?? near[0] ?? same(main.filter(m => !m.x.no || !e.no)); if (to) to.more.push(e); else alone.push(e); });
+  main.forEach(p => p.more.sort((a, b) => Number(HARD.test(a.name)) - Number(HARD.test(b.name))));
   const at = (p: Pair) => l.indexOf(p.x); return [...main, ...alone.map((x): Pair => ({ x, more: [] }))].sort((a, b) => at(a) - at(b));
 };
 /** Print: every sheet of the lesson and of its extra practice, one by one or all together. */
@@ -78,7 +79,7 @@ const PrintMenu: React.FC<{ get: () => Promise<PrintSheet[]>; name: string; up: 
 };
 const Lesson: React.FC<{ p: Pair; menu: string; setMenu: (m: string) => void; onPrint: Print }> = ({ p: { x, more }, menu, setMenu, onPrint }) => {
   const [up, setUp] = useState(false);
-  const extra = (i: number) => `More practice${more.length > 1 ? ` ${i + 1}` : ''}`, wait = [x, ...more].find(y => y.warn), all = [{ y: x, t: 'The lesson' }, ...more.map((y, i) => ({ y, t: extra(i) }))], key = (k: string) => `${k}${x.id}`, flip = (k: string) => setMenu(menu === key(k) ? '' : key(k));
+  const extra = (i: number) => { const hard = HARD.test(more[i].name), kin = more.filter(y => HARD.test(y.name) === hard); return `${hard ? 'Challenge' : 'More practice'}${kin.length > 1 ? ` ${kin.indexOf(more[i]) + 1}` : ''}`; }, wait = [x, ...more].find(y => y.warn), all = [{ y: x, t: 'The lesson' }, ...more.map((y, i) => ({ y, t: extra(i) }))], key = (k: string) => `${k}${x.id}`, flip = (k: string) => setMenu(menu === key(k) ? '' : key(k));
   return <div className="un-r"><button type="button" className="o" title="Open on the board" onClick={x.open}><b className={`no${x.no ? '' : ' none'}`}>{x.no ? <span aria-label={`Lesson ${x.no}`}>{x.no}</span> : <Icon name={x.icon} size={20} />}</b><span>{x.name}</span></button>
     {wait && <small>{wait.when}</small>}
     {more.map((y, i) => <button key={y.id} type="button" className="bd-btn x" title={`Open on the board: ${y.name}`} onClick={y.open}>{extra(i)}</button>)}

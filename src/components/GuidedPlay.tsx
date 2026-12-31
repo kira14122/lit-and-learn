@@ -60,7 +60,7 @@ export const useGuided = (d: GuidedDoc | undefined, id: string) => {
     const done = P.ans.map((_, n) => n).filter(n => s.got[`${w}${at}.${n}`] !== undefined).pop(); if (done !== undefined && todo >= 0) { set(x => { const got = { ...x.got }; delete got[`${w}${at}.${done}`]; return { ...x, got, now: undefined }; }); return; }
     if (at) open(w, at - 1); else if (!FLAT(w)) open(w, -1, 1); else if (before) open(before, d![before].length - 1);
   };
-  return { d, s, w, at, P, parts, todo, last, start: !P && !s.step && !before, none: FLAT(w) && !at && !before, time, run, setRun, more, clock, open, tap, show, next, back, done: (i: number) => all[w][i].ans.length > 0 && left(w, i) < 0, restart: () => { set(x => ({ ...first(), was: x.was })); clock(first().w, 0); } };
+  return { d, s, w, at, P, parts, near: (i: number): Ready | undefined => all[w][i], todo, last, start: !P && !s.step && !before, none: FLAT(w) && !at && !before, time, run, setRun, more, clock, open, tap, show, next, back, done: (i: number) => all[w][i].ans.length > 0 && left(w, i) < 0, restart: () => { set(x => ({ ...first(), was: x.was })); clock(first().w, 0); } };
 };
 export type Guided = ReturnType<typeof useGuided>;
 
@@ -81,8 +81,10 @@ const SIZES = [1, 1.15, 1.3, 1.5, 1.75, 2, 2.4];
 export const useBig = (k: string) => {
   const [zoom, setZoom] = useState(() => { try { const n = Number(sessionStorage.getItem('ll_guided_zoom')); return SIZES.includes(n) ? n : 1; } catch { return 1; } }), [at, setAt] = useState<{ k: string; g: number } | null>(null), on = at?.k === k ? at.g : null;
   useEffect(() => { try { sessionStorage.setItem('ll_guided_zoom', String(zoom)); } catch { /* a private window */ } }, [zoom]);
+  // You opened another part with its number: the whole page. After the first screen (k ends with -1), the big letters begin again at the first thing.
+  useEffect(() => { setAt(a => !a || a.k === k ? a : k.endsWith('-1') && a.g >= 0 ? a.k[0] === k[0] ? { ...a, g: 0 } : a : null); }, [k]);
   /** -1 = the whole page. pick = you are choosing the thing. */
-  return { zoom, size: (by: 1 | -1 | 0) => setZoom(z => by ? SIZES[Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(z) + by))] : 1), pick: on === -1, focus: on ?? -1, choose: () => setAt({ k, g: -1 }), set: (g: number) => setAt({ k, g }), whole: () => setAt(null) };
+  return { zoom, size: (by: 1 | -1 | 0) => setZoom(z => by ? SIZES[Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(z) + by))] : 1), pick: on === -1, focus: on ?? -1, choose: () => setAt({ k, g: -1 }), set: (g: number, /** Another part, that opens at the same moment. */ part = k) => setAt({ k: part, g }), whole: () => setAt(null) };
 };
 export type Big = ReturnType<typeof useBig>;
 export const BigButtons: React.FC<{ b: Big; p: Guided }> = ({ b, p }) => { const n = p.P ? layoutOf(p.P, p.w).groups.length : 0, on = b.pick || b.focus >= 0 && b.focus < n, one = n < 2;
@@ -96,14 +98,18 @@ export const GuidedBar: React.FC<{ p: Guided }> = ({ p }) => <>{p.d && SHEETS.fi
 const cambridge = (w: string) => `https://dictionary.cambridge.org/search/direct/?datasetsearch=english&q=${encodeURIComponent(w.trim().toLowerCase())}`;
 export const GuidedPlay: React.FC<{ p: Guided; title: string; m: GuidedMarks; b: Big }> = ({ p, title, m, b: big }) => {
   const body = useRef<HTMLDivElement>(null), { P, w, at, s } = p, { zoom, focus: seen, pick } = big, L = useMemo(() => P && layoutOf(P, w), [P, w]), focus = L && seen < L.groups.length ? seen : -1, two = !!L?.two && focus < 0;
-  /** With one thing on the screen, the next answer can be in another one: first show that, then the answer. */
-  const other = P && L && focus >= 0 && p.todo >= 0 && groupWith(P, L.groups, p.todo) !== focus ? groupWith(P, L.groups, p.todo) : -1;
-  const next = () => { if (other >= 0) big.set(other); else p.next(); }, back = () => { if (P && L && focus >= 0) { const n = P.ans.map((_, i) => i).filter(i => s.got[`${w}${at}.${i}`] !== undefined).pop(), g = n === undefined || p.todo < 0 ? -1 : groupWith(P, L.groups, n); if (g >= 0 && g !== focus) big.set(g); } p.back(); };
-  const now = useRef({ p, big, next, back }); now.current = { p, big, next, back };
+  /** One thing on the screen: Next and Back go from one thing to the next one, in the order of the page, and then to the next part. The letters stay big and the answers stay. */
+  const one = !!P && !!L && focus >= 0, open = P && one ? P.ans.findIndex((a, n) => groupWith(P, L!.groups, n) === focus && s.got[`${w}${at}.${n}`] !== ('gap' in a ? 1 : a.a)) : -1, further = one && focus < L!.groups.length - 1, before = one && (focus > 0 || at > 0), end = p.last && !further;
+  const next = () => {
+    if (!P || !L || !one) { p.next(); return; } if (open >= 0) { const a = P.ans[open]; p.tap(open, 'gap' in a ? 1 : a.a); return; } if (further) { big.set(focus + 1); return; }
+    if (p.todo >= 0) { big.set(groupWith(P, L.groups, p.todo)); return; }   // you began in the middle: something before it is still open
+    if (at < p.parts.length - 1) big.set(0, `${w}${at + 1}`); p.next();
+  }, back = () => { if (!before) { if (one && !FLAT(w)) p.open(w, -1, 1); else if (!one) p.back(); else big.whole(); return; } if (focus > 0) { big.set(focus - 1); return; } const q = p.near(at - 1); if (q) big.set(layoutOf(q, w).groups.length - 1, `${w}${at - 1}`); p.open(w, at - 1); };
+  const now = useRef({ end, p, big, next, back }); now.current = { end, p, big, next, back };
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName) || document.querySelector('.bd-back')) return; const x = now.current, b = x.big;
-      if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); if (e.repeat && e.key === ' ') return; if (!x.p.last) x.next(); } else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); x.back(); }
+      if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); if (e.repeat && e.key === ' ') return; if (!x.end) x.next(); } else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); x.back(); }
       else if (e.key === 'Escape' && (b.pick || b.focus >= 0)) b.whole(); else if (x.p.P && (e.key === '+' || e.key === '=')) b.size(1); else if (x.p.P && e.key === '-') b.size(-1);
     }; addEventListener('keydown', on); return () => removeEventListener('keydown', on);
   }, []);
@@ -164,7 +170,7 @@ export const GuidedPlay: React.FC<{ p: Guided; title: string; m: GuidedMarks; b:
   const { asks, groups } = L!, group = (g: number[], n: number) => <div key={n} className={`bk${focus < 0 || focus === n ? '' : ' off'}`} data-g={n}>{g.map(i => Block(P.b[i], i))}</div>, side = (keep: (g: number[]) => boolean) => <div className={focus >= 0 && !keep(groups[focus]) ? 'off' : undefined}>{groups.map((g, n) => keep(g) ? group(g, n) : null)}</div>;
   const choose = (e: React.MouseEvent) => { if (!pick) return; e.stopPropagation(); e.preventDefault(); const g = (e.target as HTMLElement).closest<HTMLElement>('[data-g]'); if (g) big.set(+g.dataset.g!); };
   return <div className="gp" onMouseUp={blur}><div className={`gp-s${pick ? ' pick' : m.bar ? ` use ${m.tool}` : ''}`} onClickCapture={choose}><div key={`${w}${at}`} ref={body} className={`gl gp-p${L!.two ? ' two' : ''}${focus >= 0 ? ' fo' : ''}`}><h2>{w !== 'l' && <span>{WHICH[w].part} {at + 1}</span>}{P.name}</h2>{L!.two ? <>{side(g => g[0] < asks)}{side(g => g[0] >= asks)}</> : side(() => true)}</div><MarkLayer key={`m${w}${at}`} m={m} body={body} v={`${zoom} ${focus}`} off={pick} /></div>
-    <div className="gp-b"><button type="button" className="bd-btn" disabled={p.none} onClick={back}>Back</button>{pick ? <span className="gp-h" role="status">Click on the thing that you want to see in big letters</span> : m.bar ? <MarkBar m={m} /> : P.ans.length > 0 && <button type="button" className="bd-btn quiet" onClick={() => p.show(p.todo >= 0)}>{p.todo < 0 ? 'Hide the answers' : 'Show all the answers'}</button>}<button type="button" className="bd-btn main" disabled={p.last} onClick={next}>{p.todo >= 0 && other < 0 ? 'Show' : 'Next'}</button></div></div>;
+    <div className="gp-b"><button type="button" className="bd-btn" disabled={p.none && !one} onClick={back}>Back</button>{pick ? <span className="gp-h" role="status">Click on the thing that you want to see in big letters</span> : m.bar ? <MarkBar m={m} /> : P.ans.length > 0 && <button type="button" className="bd-btn quiet" onClick={() => p.show(p.todo >= 0)}>{p.todo < 0 ? 'Hide the answers' : 'Show all the answers'}</button>}<button type="button" className="bd-btn main" disabled={end} onClick={next}>{(one ? open : p.todo) >= 0 ? 'Show' : 'Next'}</button></div></div>;
 };
 /** No blue frame stays around the last button on the TV, and the space bar goes on. */
 const blur = (e: React.MouseEvent) => ((e.target as HTMLElement).closest('button') as HTMLElement | null)?.blur();
