@@ -24,7 +24,9 @@ export interface PdfRef { sha: string; name: string }
 export interface Board { id: string; name: string; pdf: PdfRef | null; doc: Doc; rev: number }
 export interface BoardRow { id: string; name: string; pdf: PdfRef | null; updated_at: string; waiting?: boolean;
   /** Grammar lessons and crosswords are kept in the same place: kind is 'lesson', 'crossword', 'gapfill' or 'talk'. base is the ready-made lesson a lesson comes from. */
-  kind?: string | null; base?: string | null; unit?: string | null }
+  kind?: string | null; base?: string | null; unit?: string | null;
+  /** Grammar and vocabulary: the name of the first part of each worksheet. null = the lesson does not have this worksheet, undefined = we do not know. */
+  hd?: string | null; hp?: string | null; hs?: string | null; hl?: string | null }
 export interface LibraryPdf { id: string; title: string; skill: string | null; type: string | null; storage_path: string; file_name: string | null; file_size: number | null }
 
 export const newId = (): string => crypto.randomUUID();
@@ -103,14 +105,19 @@ const closing = new Set<Promise<void>>();
 const settled = () => within(5000, Promise.all(closing)).catch(() => {});
 const soon = (ms: number) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 
-const about = (d: any) => ({ kind: d?.kind, base: d?.base, unit: d?.unit });
+const first = (l: any): string | null => Array.isArray(l) && l.length ? String(l[0]?.name ?? '') : null;
+const about = (d: any) => ({ kind: d?.kind, base: d?.base, unit: d?.unit, ...(d?.kind === 'guided' || d?.kind === 'vocab' ? { hd: first(d.d), hp: first(d.p), hs: first(d.s), hl: first(d.l) } : {}) });
+const ROW = 'id,name,pdf,updated_at,kind:doc->>kind,base:doc->>base,unit:doc->>unit', SHEET = 'hd:doc->d->0->>name,hp:doc->p->0->>name,hs:doc->s->0->>name,hl:doc->l->0->>name';
 
 export const listBoards = async (getToken: GetToken): Promise<BoardRow[]> => {
   await settled(); void tidyComputer();
   const mine = (await drafts()).map(d => ({ id: d.id, name: d.name, pdf: d.pdf, updated_at: new Date(d.at).toISOString(), waiting: true, ...about(d.doc) }));
   let rows: BoardRow[] = [];
   try {
-    const { data, error } = await (await db(getToken)).from('boards').select('id,name,pdf,updated_at,kind:doc->>kind,base:doc->>base,unit:doc->>unit').order('updated_at', { ascending: false }).limit(300).abortSignal(soon(20000));
+    const sb = await db(getToken), ask = (cols: string) => sb.from('boards').select(cols).order('updated_at', { ascending: false }).limit(300).abortSignal(soon(20000));
+    let { data, error } = await ask(`${ROW},${SHEET}`);
+    // The database did not understand the question about the worksheets: the list is more important.
+    if (error?.code) ({ data, error } = await ask(ROW));
     if (error) throw error;
     rows = (data || []) as unknown as BoardRow[];
   } catch (e) { if (!mine.length) throw e; }

@@ -33,6 +33,11 @@ const STEPS = ['Work on your own', 'Compare with your partner', 'Check together'
 type State = { w: Which; /** -1 = the class works on paper. */ at: number; step: number; got: Record<string, number>; /** The answer that you showed last. */ now?: string; /** What the answers of each part looked like. */ was?: Record<string, number> };
 
 const FLAT = (w: Which) => w === 's' || w === 'l';
+/** From the list: the lesson opens with this worksheet. If the class was already in it, it goes on where it was. The answers stay. */
+export const startWith = (id: string, w: Which): void => {
+  const KEY = `ll_guided_${id}`;
+  try { const x = JSON.parse(sessionStorage.getItem(KEY) || 'null') as State | null; if (x?.w === w && Number.isInteger(x.at)) return; sessionStorage.setItem(KEY, JSON.stringify({ ...x, got: x?.got ?? {}, now: undefined, w, at: FLAT(w) ? 0 : -1, step: 0 })); } catch { /* a private window: the lesson opens at the beginning */ }
+};
 export const useGuided = (d: GuidedDoc | undefined, id: string) => {
   const KEY = `ll_guided_${id}`, has = (v: Which) => !!d && d[v].length > 0, one = (): Which => SHEETS.find(has) ?? 'd', first = (): State => ({ w: one(), at: -1, step: 0, got: {} });
   const [s, set] = useState<State>(() => { try { const x = id && JSON.parse(sessionStorage.getItem(KEY) || 'null'); if (x && SHEETS.includes(x.w) && Number.isInteger(x.at) && x.got) return { ...first(), ...x }; } catch { /* a private window */ } return first(); });

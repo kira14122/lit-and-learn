@@ -16,7 +16,8 @@ import { ReadingView } from './ReadingView';
 import { GuidedView, VocabView } from './GuidedView';
 import { LESSON_CSS } from './lessonParts';
 import { copyOf, LESSONS, readLesson } from './lessonData';
-import { unitOf } from './guidedLesson';
+import { SHEETS, unitOf } from './guidedLesson';
+import { startWith } from './GuidedPlay';
 import { lessonSheets, printSheets, warmUp } from './guidedPrint';
 import type { PrintSheet } from './guidedPrint';
 import type { LessonDoc } from './lessonData';
@@ -26,6 +27,8 @@ import type { Board, BoardRow, GetToken, LibraryPdf, PdfRef } from './boardStore
 
 /** Only these have a unit in the list. */
 const planned = (r: BoardRow) => r.kind === 'guided' || r.kind === 'vocab';
+/** The worksheets of a lesson. When the list does not know them, the two usual ones. */
+const sheetsIn = (r: BoardRow) => SHEETS.filter(w => { const x = { d: r.hd, p: r.hp, s: r.hs, l: r.hl }[w]; return x === undefined ? w === 'p' || w === (r.kind === 'vocab' ? 's' : 'd') : x !== null; });
 const TEACHER = 'kira14122@gmail.com';
 const MAX_MB = 50;
 // Files whose titles the class should not see.
@@ -135,7 +138,7 @@ const Boards: React.FC = () => {
   /** One line in a list. */
   const item = (r: BoardRow): HomeItem | null => {
     const m = MAKERS.find(x => x.kind === r.kind), same = { id: r.id, when: r.waiting ? 'Not sent yet' : day(r.updated_at), warn: r.waiting, remove: () => setAsk(r) };
-    if (m) { const [u, no] = planned(r) ? unitOf(r.unit) : [0, 0]; return { ...same, icon: m.icon, name: r.name || m.name, kind: u ? `${m.name}, Unit ${u}` : m.name, under: u ? `Unit ${u}` : undefined, no: no || undefined, open: () => setParams({ [m.p]: r.id }), edit: () => { wantEdit.current = true; setParams({ [m.p]: r.id }); }, ...(planned(r) ? { sheets: (more?: string) => { warmUp(); return lessonSheets(token, r.id, r.kind as 'guided' | 'vocab', more); } } : {}) }; }
+    if (m) { const [u, no] = planned(r) ? unitOf(r.unit) : [0, 0]; return { ...same, icon: m.icon, name: r.name || m.name, kind: u ? `${m.name}, Unit ${u}` : m.name, under: u ? `Unit ${u}` : undefined, no: no || undefined, open: () => setParams({ [m.p]: r.id }), edit: () => { wantEdit.current = true; setParams({ [m.p]: r.id }); }, ...(planned(r) ? { parts: sheetsIn(r).map(w => ({ w, open: () => { startWith(r.id, w); setParams({ [m.p]: r.id }); } })), sheets: (more?: string) => { warmUp(); return lessonSheets(token, r.id, r.kind as 'guided' | 'vocab', more); } } : {}) }; }
     if (r.kind === 'lesson') return { ...same, icon: 'grammar', name: r.name || 'No name', kind: 'Grammar', under: 'Older lessons', open: () => setParams({ l: r.id }), copy: () => void copyLesson(r.name, r.id), ...(back(r) ? { back: true, removeName: 'Go back to the original' } : {}) };
     return r.kind ? null : { ...same, icon: r.pdf ? 'pdf' : 'page', name: r.name || 'No name', kind: r.pdf ? 'PDF' : 'Board', open: () => setParams({ b: r.id }) };
   };
