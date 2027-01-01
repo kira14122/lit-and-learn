@@ -19,9 +19,10 @@ import { copyOf, LESSONS, readLesson } from './lessonData';
 import { SHEETS, unitOf } from './guidedLesson';
 import { startWith } from './GuidedPlay';
 import { lessonSheets, printSheets, warmUp } from './guidedPrint';
-import { printReading, readingSheets } from './readingPrint';
+import { placeReading, printReading, readingSheets } from './readingPrint';
 import { startAt } from './ReadingPlay';
 import { textKind } from './readingText';
+import type { TextKind } from './readingText';
 import type { PrintSheet } from './guidedPrint';
 import type { LessonDoc } from './lessonData';
 import { PdfFile } from './boardPdf';
@@ -140,10 +141,22 @@ const Boards: React.FC = () => {
   // One print window at a time.
   const printing = useRef(false), print = async (l: PrintSheet[], name: string, how = printSheets) => { if (printing.current) return; printing.current = true; say('Opening the print window…'); try { await how(l, name); setToast(''); } catch (e) { console.error('Print:', e); say('The print window did not open. Try again'); } finally { printing.current = false; } };
   const Made = made && MAKERS.find(m => m.p === made.p), askMade = ask && MAKERS.find(m => m.kind === ask.kind), mine = (rows || []).filter(r => r.kind === 'lesson');
+  const dayOf = (r: BoardRow) => { const has = partsOf(r); return textKind(r.rk, has.gram, has.cross); };
+  /** A reading goes to a unit. When this day of the week has a reading already, it goes to the next week that is free. */
+  const moving = useRef(false), move = async (r: BoardRow, unit: number, k: TextKind | null) => {
+    if (moving.current) return; moving.current = true; setBusy('Saving…');
+    const full = new Set((rows || []).filter(x => x.kind === 'reading' && x.id !== r.id && dayOf(x) === k).map(x => unitOf(x.unit)).filter(([u]) => u === unit).map(([, w]) => w || 1)); let week = 1; while (k && full.has(week)) week++;
+    const at = unit ? `${unit}${week > 1 ? `.${week}` : ''}` : '';
+    try {
+      const sent = await placeReading(token, r.id, at, k); setRows(all => (all || []).map(x => x.id === r.id ? { ...x, unit: at || null, rk: k ?? x.rk, waiting: !sent } : x));
+      say(!unit ? 'It has no unit now' : `It is in Unit ${unit} now${week > 1 ? `, in week ${week}. Week ${week - 1} has its ${k === 'long' ? 'Wednesday' : 'Monday'} text already` : ''}`);
+    } catch (e) { console.error('Reading, unit:', e); say('Not saved. Check the internet and try again'); }
+    setBusy(''); moving.current = false;
+  };
   /** One line in a list. */
   const item = (r: BoardRow): HomeItem | null => {
     const m = MAKERS.find(x => x.kind === r.kind), same = { id: r.id, when: r.waiting ? 'Not sent yet' : day(r.updated_at), warn: r.waiting, remove: () => setAsk(r) };
-    if (m) { const [u, no] = inUnit(r) ? unitOf(r.unit) : [0, 0], has = partsOf(r), openAt = (k: 'gram' | 'cross') => () => { startAt(r.id, k); setParams({ r: r.id }); }; return { ...same, icon: m.icon, name: r.name || m.name, kind: u ? `${m.name}, Unit ${u}` : m.name, under: u ? `Unit ${u}` : undefined, no: no || undefined, about: (inUnit(r) && r.about?.trim()) || undefined, ...(r.kind === 'reading' ? { text: { kind: textKind(r.rk, has.gram, has.cross) ?? null, unit: u, week: no || 1 }, go: [...(has.gram ? [{ name: 'Grammar', open: openAt('gram') }] : []), ...(has.cross ? [{ name: 'Crossword', open: openAt('cross') }] : [])], sheets: () => readingSheets(token, r.id) } : {}), open: () => setParams({ [m.p]: r.id }), edit: () => { wantEdit.current = true; setParams({ [m.p]: r.id }); }, ...(planned(r) ? { parts: sheetsIn(r).map(w => ({ w, open: () => { startWith(r.id, w); setParams({ [m.p]: r.id }); } })), sheets: (more?: string) => { warmUp(); return lessonSheets(token, r.id, r.kind as 'guided' | 'vocab', more); } } : {}) }; }
+    if (m) { const [u, no] = inUnit(r) ? unitOf(r.unit) : [0, 0], has = partsOf(r), openAt = (k: 'gram' | 'cross') => () => { startAt(r.id, k); setParams({ r: r.id }); }; return { ...same, icon: m.icon, name: r.name || m.name, kind: u ? `${m.name}, Unit ${u}` : m.name, under: u ? `Unit ${u}` : undefined, no: no || undefined, about: (inUnit(r) && r.about?.trim()) || undefined, ...(r.kind === 'reading' ? { text: { kind: textKind(r.rk, has.gram, has.cross) ?? null, unit: u, week: no || 1 }, go: [...(has.gram ? [{ name: 'Grammar', open: openAt('gram') }] : []), ...(has.cross ? [{ name: 'Crossword', open: openAt('cross') }] : [])], sheets: () => readingSheets(token, r.id), move: (unit: number, k: TextKind | null) => void move(r, unit, k) } : {}), open: () => setParams({ [m.p]: r.id }), edit: () => { wantEdit.current = true; setParams({ [m.p]: r.id }); }, ...(planned(r) ? { parts: sheetsIn(r).map(w => ({ w, open: () => { startWith(r.id, w); setParams({ [m.p]: r.id }); } })), sheets: (more?: string) => { warmUp(); return lessonSheets(token, r.id, r.kind as 'guided' | 'vocab', more); } } : {}) }; }
     if (r.kind === 'lesson') return { ...same, icon: 'grammar', name: r.name || 'No name', kind: 'Grammar', under: 'Older lessons', open: () => setParams({ l: r.id }), copy: () => void copyLesson(r.name, r.id), ...(back(r) ? { back: true, removeName: 'Go back to the original' } : {}) };
     return r.kind ? null : { ...same, icon: r.pdf ? 'pdf' : 'page', name: r.name || 'No name', kind: r.pdf ? 'PDF' : 'Board', open: () => setParams({ b: r.id }) };
   };
