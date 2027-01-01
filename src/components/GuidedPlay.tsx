@@ -3,7 +3,7 @@
 // the same parts and numbers as on the worksheet, one answer at a time.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { boxName, forNotes, guidedFonts, lettered, longest, talkLine } from './guidedPaper';
-import { markOf, plainOf, ready, sentence, sheetName, SHEETS, timeSvg, WHICH, wholeOf, wordOf } from './guidedLesson';
+import { markOf, plainOf, ready, sentence, sheetName, SHEETS, timeSvg, timeWord, WHICH, wholeOf, wordOf } from './guidedLesson';
 import type { Cell, GuidedDoc, Ready, Which } from './guidedLesson';
 import { MarkBar, MarkLayer } from './guidedMarks';
 import type { GuidedMarks } from './guidedMarks';
@@ -162,7 +162,7 @@ export const GuidedPlay: React.FC<{ p: Guided; title: string; m: GuidedMarks; b:
       case 'q': return <ol key={i} className="qs">{b.l.map((l, j) => { const end = l[0][l[0].length - 1], a = end?.t === 'a' ? P.ans[end.n] : null, own = n > 18 && !!a && 'gap' in a && /[.?!]["'\u201d\u2019)]*$/.test(l[0].slice(0, -1).map(x => x.t === 'a' ? '' : x.s).join('').trim()); return <li key={j} className={own ? 'fl' : undefined}>{line(l)}</li>; })}</ol>;
       case 'abc': { const rows = b.l.length > 5; return <ol key={i} className={`qs ab3${rows ? ' c2' : ''}`} style={rows ? { gridTemplateRows: `repeat(${Math.ceil(b.l.length / 2)}, auto)` } : undefined}>{b.l.map((l, j) => { const whole = wholeOf(l[0]); return <li key={j}>{!whole && l.map((c, m) => <React.Fragment key={m}>{cell(c, wide, true)}</React.Fragment>)}{l[0].map((x, m) => { if (x.t !== 'a') return null; const a = P.ans[x.n]; if (!('o' in a)) return null; const g = s.got[`${w}${at}.${x.n}`]; return <div key={m} className="abc">{a.o.map((o, q) => <button key={q} type="button" aria-pressed={g === q} className={g === undefined ? '' : g === a.a ? q === g ? `yes${whole ? now1(x.n) : ''}` : 'off' : q === g ? 'no' : ''} onClick={() => p.tap(x.n, q)}><i>{String.fromCharCode(97 + q)}</i>{whole ? sentence(o) : o}</button>)}</div>; })}</li>; })}</ol>; }
       case 'rule': return <div key={i} className="rl"><b>Rule</b><div>{b.l.map((l, j) => <p key={j}>{line(l)}</p>)}</div></div>;
-      case 'time': return <div key={i} className="ps">{src.map((l, j) => <div key={j}><span>Picture {j + 1}</span><span dangerouslySetInnerHTML={{ __html: timeSvg(l) }} /></div>)}</div>;
+      case 'time': return <div key={i} className="ps">{src.map((l, j) => <div key={j}><span>{timeWord(raw)} {j + 1}</span><span dangerouslySetInnerHTML={{ __html: timeSvg(l) }} /></div>)}</div>;
       case 'match': return <div key={i} className="mt"><ol className="qs">{b.l.map((l, j) => <li key={j}>{line(l)}</li>)}</ol><ol className="qs ab">{b.ends!.map((e, j) => <li key={j}>{e}</li>)}</ol></div>;
       case 'sort': { const at1 = (e: string) => { for (const g of b.l) for (const c of g.slice(1)) { const x = c[0]; if (x.t === 'a' && (P.ans[x.n] as { gap: string }).gap === e) return x.n; } return -1; }; return <React.Fragment key={i}><div className="hp hr sw"><b>{boxName(p.d!)}</b><div>{b.ends!.map((e, j) => { const n = at1(e); return <button key={j} type="button" className={s.got[`${w}${at}.${n}`] === undefined ? '' : 'x'} onClick={() => p.tap(n)}>{e}</button>; })}</div></div>
         <table className="gst"><thead><tr>{b.l.map((g, j) => <th key={j}>{cell(g[0], wide)}</th>)}</tr></thead><tbody><tr>{b.l.map((g, j) => <td key={j}>{g.slice(1).map((c, m) => <React.Fragment key={m}>{cell(c, 1)}</React.Fragment>)}</td>)}</tr></tbody></table></React.Fragment>; }

@@ -2,7 +2,7 @@
 // The printed worksheets of a grammar or vocabulary lesson: US Letter, black and white, one sheet printed on both sides.
 // The same code draws the preview on the screen and the pages that go to the printer.
 import { PAPER_H, PAPER_W } from './crosswordPaper';
-import { cellsOf, plainOf, ready, sentence, sheetName, timeSvg, WHICH, wholeOf, wordOf } from './guidedLesson';
+import { cellsOf, plainOf, ready, sentence, sheetName, timeSvg, timeWord, WHICH, wholeOf, wordOf } from './guidedLesson';
 import type { Cell, GuidedDoc, Ready, Which } from './guidedLesson';
 
 export type GuidedSheet = 'd' | 'p' | 's' | 'l' | 'sl' | 'dk' | 'pk';
@@ -77,7 +77,7 @@ const sections = (d: GuidedDoc, w: Which, key: boolean): string[] => d[w].map((r
       case 'q': return `<ol class="qs${n > 18 ? ' lo' : ''}${short(48) ? ' c2' : ''}"${short(48) ? ` style="grid-template-rows:repeat(${Math.ceil(src.length / 2)},auto)"` : ''}>${b.l.map(l => { const c = l[0], end = c[c.length - 1], a = end?.t === 'a' ? P.ans[end.n] : null, far = !!a && 'gap' in a && a.gap.length > 24; if (far && c.some(p => p.t !== 'a' && p.s.includes('\n'))) return `<li class="ex">${cell(c.slice(0, -1))}${cell([end])}</li>`; return n > 18 && a && 'gap' in a && c.length > (d.kind === 'vocab' || far ? 1 : 2) ? `<li class="fl"><span>${cell(c.slice(0, -1))}</span>${cell([end])}</li>` : `<li>${line(l)}</li>`; }).join('')}</ol>`;
       case 'abc': return `<ol class="qs ab3">${b.l.map(l => `<li>${wholeOf(l[0]) ? '' : line(l)}${l[0].map(p => p.t === 'a' ? P.ans[p.n] : null).map(a => a && 'o' in a ? `<div class="abc">${a.o.map((o, j) => `<span><b>${String.fromCharCode(97 + j)})</b>${key && j === a.a ? `<span class="rg">${esc(wholeOf(l[0]) ? sentence(o) : o)}</span>` : esc(wholeOf(l[0]) ? sentence(o) : o)}</span>`).join('')}</div>` : '').join('')}</li>`).join('')}</ol>`;
       case 'rule': return `<div class="rl"><b>Rule</b><div>${b.l.map(l => `<p>${line(l)}</p>`).join('')}</div></div>`;
-      case 'time': return `<div class="ps">${src.map((l, j) => `<div><span>Picture ${j + 1}</span>${timeSvg(l)}</div>`).join('')}</div>`;
+      case 'time': return `<div class="ps">${src.map((l, j) => `<div><span>${timeWord(raw)} ${j + 1}</span>${timeSvg(l)}</div>`).join('')}</div>`;
       case 'match': return `<div class="mt"><ol class="qs">${b.l.map(l => `<li>${line(l)}</li>`).join('')}</ol><ol class="qs ab">${b.ends!.map(e => `<li>${esc(e)}</li>`).join('')}</ol></div>`;
       case 'sort': { const rows = Math.max(...b.l.map(g => g.length - 1)); return `<div class="hp hr sw"><b>${boxName(d)}</b><div>${b.ends!.map(e => `<span>${esc(e)}</span>`).join('')}</div></div><table class="gst"><thead><tr>${b.l.map(g => `<th>${cell(g[0])}</th>`).join('')}</tr></thead><tbody><tr>${b.l.map(g => `<td>${Array.from({ length: rows }, (_, j) => g[j + 1] ? cell(g[j + 1]) : '<u>&nbsp;</u>').join('')}</td>`).join('')}</tr></tbody></table>`; }
       case 'words': return `<table class="wl"><thead><tr><th>Word</th><th>Meaning</th><th>Example</th></tr></thead><tbody>${b.l.map((l, j) => `<tr><td>${cell(l[0])}</td><td>${esc(plainOf(wordOf(src[j])[1]))}</td><td>${cell(l[2])}</td></tr>`).join('')}</tbody></table>`;

@@ -117,14 +117,16 @@ const TIMES: [Time, string, RegExp][] = [
 export const TIME_NAMES = TIMES.map(t => t[1]);
 export const timeOf = (s: string): Time | null => TIMES.find(t => t[1] === s.trim().toLowerCase())?.[0] ?? TIMES.find(t => t[2].test(s))?.[0] ?? null;
 const SAYS: Record<Time, string> = Object.fromEntries(TIMES.map(t => [t[0], t[1]])) as Record<Time, string>;
-/** A black and white picture. The same one for the TV and the paper. */
+/** The name under the drawings. A lesson from before says "Picture 1" in its questions, and then the drawing has that name too. */
+export const timeWord = (p: { b: { l: string[] }[] }): string => p.b.some(b => b.l.some(l => /\bpicture \d/i.test(l))) ? 'Picture' : 'Timeline';
+/** A black and white timeline. The same one for the TV and the paper. */
 export const timeSvg = (s: string): string => {
   const k = timeOf(s) ?? 'once', now = k === 'future' ? 120 : k === 'habit' || k === 'now' ? 170 : 224, ink = 'stroke="#111" fill="none" stroke-linecap="round"', x = (a: number, r = 10) => `<path d="M${a - r} ${31 - r}l${2 * r} ${2 * r}M${a + r} ${31 - r}l${-2 * r} ${2 * r}" stroke-width="4.500" ${ink}/>`, wave = (a: number, b: number) => { let p = `M${a} 31`; for (let i = a; i < b; i += 14) p += `q3.500 -11 7 0t7 0`; return `<path d="${p}" stroke-width="3.500" ${ink}/>`; }, no = (a: number, t: string) => `<text x="${a}" y="11" text-anchor="middle" font-size="14" font-weight="700" fill="#111">${t}</text>`;
   const inside: Record<Time, string> = {
     once: x(143, 11), unknown: `<rect x="8" y="16" width="216" height="30" rx="15" fill="#fff" stroke="#111" stroke-width="2" stroke-dasharray="5 5"/>${[44, 88, 132, 176].map(a => `<text x="${a}" y="38" text-anchor="middle" font-size="19" font-weight="700" fill="#111">?</text>`).join('')}`,
-    until: `<circle cx="82" cy="31" r="7" fill="#111"/><path d="M82 31H222" stroke-width="8" stroke="#111"/>`, now: wave(116, 224), during: `${wave(52, 192)}<rect x="111" y="14" width="26" height="34" fill="#fff"/>${x(124, 11)}`, habit: [40, 80, 120, 214, 250].map(a => x(a, 7)).join(''), used: [40, 74, 108, 142].map(a => x(a, 7)).join(''), before: x(88, 9) + x(158, 9) + no(88, '1') + no(158, '2'), future: x(208, 11),
+    until: `<circle cx="82" cy="31" r="7" fill="#111"/><path d="M82 31H222" stroke-width="8" stroke="#111"/>`, now: wave(116, 224), during: `${wave(52, 192)}<rect x="111" y="14" width="26" height="34" fill="#fff"/>${x(124, 11)}`, habit: [50, 90, 130, 210, 250].map(a => x(a, 7)).join(''), used: [40, 74, 108, 142].map(a => x(a, 7)).join(''), before: x(88, 9) + x(158, 9) + no(88, '1') + no(158, '2'), future: x(208, 11),
   };
-  return `<svg viewBox="0 0 300 74" role="img" aria-label="${SAYS[k]}"><path d="M${k === 'unknown' ? 224 : 8} 31H288M281 25l8 6-8 6" stroke-width="2.500" stroke="#111" fill="none"/>${inside[k]}<path d="M${now} 14v34" stroke="#111" stroke-width="3.500"/><text x="${now}" y="67" text-anchor="middle" font-size="16" font-weight="600" fill="#111">now</text></svg>`;
+  return `<svg viewBox="0 0 320 74" role="img" aria-label="${SAYS[k]}"><path d="M${k === 'unknown' ? 224 : 8} 31H308M301 25l8 6-8 6" stroke-width="2.500" stroke="#111" fill="none"/>${inside[k]}<path d="M${now} 14v34" stroke="#111" stroke-width="3.500"/><text x="${now}" y="67" text-anchor="middle" font-size="16" font-weight="600" fill="#111">now</text><text x="8" y="67" font-size="15" fill="#111">past</text><text x="312" y="67" text-anchor="end" font-size="15" fill="#111">future</text></svg>`;
 };
 
 // ── The request ─────────────────────────────────────────────────────────────
@@ -162,7 +164,7 @@ A short example of the format (not of your topic):
 ${x.example}`;
 const FORMAT = formatOf({
   keys: 'TITLE:, SHEET:, PART:, SAY:, STORY:, LIST:, TABLE:, TIME:, QUESTIONS:, RULE:, HELP:, MATCH:, WRITE:, NOTE:', extra: '', help: 'HELP: words that help, for example verb forms.',
-  time: `TIME: pictures of time that my website draws, one on each line. Use only these names: ${TIME_NAMES.join('; ')}. They appear as Picture 1, Picture 2 and so on, so a question can ask about them. Use them only when a timeline really helps.\n`,
+  time: `TIME: pictures of time that my website draws, one on each line. Use only these names: ${TIME_NAMES.join('; ')}. They appear as Timeline 1, Timeline 2 and so on, so a question can ask about them. Use them only when a timeline really helps.\n`,
   bold: '*words* are bold. When the lesson compares two forms, use *words* for the first form and ~words~ for the second form.',
   example: `TITLE: The Third Conditional
 SHEET: Guided discovery
@@ -345,7 +347,7 @@ export const doubtsOf = (d: GuidedDoc): Doubt[] => {
         if (b.k === 'match') { const [q, e] = pairOf(l); if (!q || !e) say(bi, li, 'The ending is missing. Write: beginning = ending'); }
         if (b.k === 'sort' && (!pairOf(l)[0] || !groupOf(l)[1].length)) say(bi, li, 'Write: name of the group = word, word, word');
         if (b.k === 'words' && !wordOf(l)[1]) say(bi, li, 'The meaning is missing. Write: word = meaning = example');
-        if (b.k === 'time' && !timeOf(l)) say(bi, li, 'I cannot draw this picture');
+        if (b.k === 'time' && !timeOf(l)) say(bi, li, 'I cannot draw this timeline');
         const uk = l.match(BRITISH); if (uk) say(bi, li, `“${uk[0]}” is British English`);
       });
       if (b.k === 'rule' && !b.l.some(l => /\[[^\]]+\]|\{[^}]+\}/.test(l))) say(bi, 0, 'Students have nothing to complete in this rule');
