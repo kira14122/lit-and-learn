@@ -11,16 +11,18 @@ export const BLOCKS = ['say', 'story', 'list', 'table', 'time', 'q', 'abc', 'rul
 export type BlockKind = typeof BLOCKS[number];
 export interface Block { k: BlockKind; l: string[] }
 export interface Part { name: string; b: Block[] }
-export interface GuidedDoc { kind: 'guided' | 'vocab'; v: 1; level: string; gp: string; /** Decides the order of the choices, so the paper and the TV are the same. */ seed: number; /** The other AI has checked it, and nothing was changed after that. */ chk?: boolean; /** Where it stands in the list: 2.1 is Unit 2, Lesson 1. Without a lesson it is only 2. */ unit?: string; d: Part[]; p: Part[]; /** Only in a vocabulary lesson: speaking, and the word list. */ s: Part[]; l: Part[] }
+export interface GuidedDoc { kind: 'guided' | 'vocab'; v: 1; level: string; gp: string; /** Decides the order of the choices, so the paper and the TV are the same. */ seed: number; /** The other AI has checked it, and nothing was changed after that. */ chk?: boolean; /** Where it stands in the list: 2.1 is Unit 2, Lesson 1. Without a lesson it is only 2. */ unit?: string; /** The language that it teaches, in a few words. Only for your list: it is not on the paper and not in the class view. */ about?: string; d: Part[]; p: Part[]; /** Only in a vocabulary lesson: speaking, and the word list. */ s: Part[]; l: Part[] }
 export type Which = 'd' | 'p' | 's' | 'l';
 export const SHEETS: Which[] = ['d', 'p', 's', 'l'];
 export const WHICH: Record<Which, { name: string; part: string; mins: [number, number] }> = { d: { name: 'Guided discovery', part: 'Part', mins: [15, 4] }, p: { name: 'Practice', part: 'Activity', mins: [20, 5] }, s: { name: 'Speaking', part: 'Part', mins: [10, 5] }, l: { name: 'Word list', part: 'List', mins: [5, 3] } };
 /** What a sheet is called in this lesson. */
 export const sheetName = (kind: GuidedDoc['kind'], w: Which): string => kind === 'vocab' && w === 'p' ? 'Activities' : WHICH[w].name;
 export const emptyGuided = (): GuidedDoc => ({ kind: 'guided', v: 1, level: 'B1', gp: '', seed: 1 + Math.floor(Math.random() * 1e6), d: [], p: [], s: [], l: [] });
+/** The longest text under a title in the list. */
+export const ABOUT_MAX = 80;
 const text = (v: unknown, max: number): string => typeof v === 'string' ? v.slice(0, max) : '';
 const partsOf = (v: any): Part[] => (Array.isArray(v) ? v : []).slice(0, 30).map((p: any) => ({ name: text(p?.name, 90), b: (Array.isArray(p?.b) ? p.b : []).filter((b: any) => BLOCKS.includes(b?.k)).slice(0, 60).map((b: any) => ({ k: b.k, l: (Array.isArray(b.l) ? b.l : []).filter((x: unknown) => typeof x === 'string').slice(0, 80).map((x: string) => x.slice(0, 2000)) })) }));
-export const readGuided = (x: any): GuidedDoc => ({ ...emptyGuided(), level: text(x?.level, 4) || 'B1', gp: text(x?.gp, 160), ...(Number.isFinite(x?.seed) ? { seed: x.seed } : {}), ...(x?.chk === true ? { chk: true } : {}), ...(unitOf(x?.unit)[0] ? { unit: String(x.unit) } : {}), d: partsOf(x?.d), p: partsOf(x?.p), s: partsOf(x?.s), l: partsOf(x?.l) });
+export const readGuided = (x: any): GuidedDoc => ({ ...emptyGuided(), level: text(x?.level, 4) || 'B1', gp: text(x?.gp, 160), ...(Number.isFinite(x?.seed) ? { seed: x.seed } : {}), ...(x?.chk === true ? { chk: true } : {}), ...(unitOf(x?.unit)[0] ? { unit: String(x.unit) } : {}), ...(text(x?.about, ABOUT_MAX).trim() ? { about: text(x.about, ABOUT_MAX) } : {}), d: partsOf(x?.d), p: partsOf(x?.p), s: partsOf(x?.s), l: partsOf(x?.l) });
 /** [unit, lesson], and 0 when there is none. */
 export const unitOf = (s: unknown): [number, number] => { const m = /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(String(s ?? '')); return m && +m[1] ? [+m[1], +(m[2] ?? 0)] : [0, 0]; };
 export const emptyVocab = (): GuidedDoc => ({ ...emptyGuided(), kind: 'vocab' });
@@ -287,8 +289,8 @@ export function toText(d: GuidedDoc, title: string): string {
   const KEY = { ...KEYS, ...(d.kind === 'vocab' ? { help: 'BOX' } : {}) };
   return [`TITLE: ${title}`, ...SHEETS.flatMap(w => d[w].length ? [`SHEET: ${sheetName(d.kind, w)}`, ...d[w].flatMap(p => [`PART: ${p.name}`, ...p.b.flatMap(b => b.l.length === 1 ? [`${KEY[b.k]}: ${b.l[0]}`] : [`${KEY[b.k]}:`, ...b.l])])] : [])].join('\n');
 }
-export interface Got { title: string; unit?: string; d: Part[]; p: Part[]; s: Part[]; l: Part[]; changes: string[] | null }
-const WORDS: [string, RegExp][] = [['title', /^title$/i], ['unit', /^unit$/i], ['sheet', /^(?:work)?sheet(?: \d)?$/i], ['part', /^(?:part|activity)(?: \d{1,2})?$/i], ['say', /^(?:say|instructions?)$/i], ['story', /^story$/i], ['list', /^(?:list|sentences|examples?)$/i], ['table', /^table$/i], ['time', /^(?:time|timelines?|pictures?)$/i], ['q', /^questions?$/i], ['abc', /^(?:choose|multiple choice)$/i], ['rule', /^rules?$/i], ['help', /^(?:help|(?:word )?box|help box)$/i], ['match', /^match$/i], ['sort', /^(?:sort|groups?)$/i], ['words', /^(?:words|word list)$/i], ['write', /^write$/i], ['note', /^notes?$/i], ['changes', /^changes?(?: made)?$/i]];
+export interface Got { title: string; unit?: string; about?: string; d: Part[]; p: Part[]; s: Part[]; l: Part[]; changes: string[] | null }
+const WORDS: [string, RegExp][] = [['title', /^title$/i], ['unit', /^unit$/i], ['about', /^about$/i], ['sheet', /^(?:work)?sheet(?: \d)?$/i], ['part', /^(?:part|activity)(?: \d{1,2})?$/i], ['say', /^(?:say|instructions?)$/i], ['story', /^story$/i], ['list', /^(?:list|sentences|examples?)$/i], ['table', /^table$/i], ['time', /^(?:time|timelines?|pictures?)$/i], ['q', /^questions?$/i], ['abc', /^(?:choose|multiple choice)$/i], ['rule', /^rules?$/i], ['help', /^(?:help|(?:word )?box|help box)$/i], ['match', /^match$/i], ['sort', /^(?:sort|groups?)$/i], ['words', /^(?:words|word list)$/i], ['write', /^write$/i], ['note', /^notes?$/i], ['changes', /^changes?(?: made)?$/i]];
 const NONE = /^(?:none|nothing|no changes?|no mistakes?)\b/i;
 const NUM = /^(?:\(?\d{1,2}[.)]|[-•·–])\s+/;
 /** Reads the whole answer. Works with and without the code block, and when the chat added numbers or stars. Null when there is no lesson. */
@@ -300,12 +302,13 @@ export const readGuidedAnswer = (raw: string): Got | null => {
     if (/^\s*(?:```|~~~)/.test(x)) { if (part && !inChanges) stop = true; else if (inChanges) break; continue; }
     const s = x.replace(/^\s*(?:>\s*)*(?:#{1,6}\s+)?/, '').replace(/\\([*_[\]#~{}|().-])/g, '$1').trim(); if (!s) { gap = true; continue; } const empty = gap; gap = false; if (/^[-–—_=*]{3,}$/.test(s)) continue;
     // A key word in capital letters, sometimes with ** around it.
-    const m = s.match(/^\**\s*([A-Za-z][A-Za-z ]{2,14}?(?: \d{1,2})?)\s*\**\s*[:：]\s*(.*)$/), key = m && (m[1] === m[1].toUpperCase() || /^\**(?:Part|Activity|Sheet|Title|Changes?) ?\d*\**\s*:/.test(s)) ? WORDS.find(z => z[1].test(m[1].trim()))?.[0] : undefined, k = key === 'unit' && part ? undefined : key, rest = !m ? '' : (s.startsWith('**') ? m[2].replace(/^\*\*\s*/, '') : m[2]).trim().replace(/\*\*(.+?)\*\*/g, '*$1*');
+    const m = s.match(/^\**\s*([A-Za-z][A-Za-z ]{2,14}?(?: \d{1,2})?)\s*\**\s*[:：]\s*(.*)$/), key = m && (m[1] === m[1].toUpperCase() || /^\**(?:Part|Activity|Sheet|Title|Changes?) ?\d*\**\s*:/.test(s)) ? WORDS.find(z => z[1].test(m[1].trim()))?.[0] : undefined, k = (key === 'unit' || key === 'about') && part ? undefined : key, rest = !m ? '' : (s.startsWith('**') ? m[2].replace(/^\*\*\s*/, '') : m[2]).trim().replace(/\*\*(.+?)\*\*/g, '*$1*');
     if (k === 'changes') { if (!part) continue; out.changes = []; if (NONE.test(rest)) break; inChanges = true; if (rest) out.changes.push(rest); block = null; continue; }
     if (inChanges) { if (!k) { const c = s.replace(NUM, ''); if (NONE.test(c)) break; out.changes!.push(c); continue; } inChanges = false; }
     if (stop && !k) continue; stop = false;   // words of the AI after the lesson
     if (k === 'title') { out.title = rest.replace(/^["“](.*)["”]$/, '$1').replace(/\*/g, '').slice(0, 80); continue; }
     if (k === 'unit') { const u = rest.match(/(\d{1,2})(?:\D+(\d{1,2}))?/); if (u && +u[1]) out.unit = `${+u[1]}${u[2] ? `.${+u[2]}` : ''}`; continue; }
+    if (k === 'about') { const t = one(bare(rest.replace(/^["“](.*)["”]$/, '$1'))); if (t) out.about = t.length > ABOUT_MAX ? `${t.slice(0, ABOUT_MAX - 1).replace(/[\s,;:]+\S*$/, '')}…` : t; continue; }
     if (k === 'sheet') { w = /word ?list|^words\b/i.test(rest) ? 'l' : /^\W*(?:\d\W*)?(?:speak|talk|discuss|conversation|partner|interview)/i.test(rest) ? 's' : /practi[cs]e|activit/i.test(rest) || !/discovery/i.test(rest) && /^\W*2\b|sheet 2/i.test(`${rest || m![1]}`) ? 'p' : 'd'; part = null; block = null; continue; }
     if (k === 'part') { part = { name: rest.replace(/^(?:(?:part|activity)\s*\d{1,2}\s*[.:)–-]?|\d{1,2}\s*[.:)–-])\s+/i, '').replace(/\*/g, '').replace(/(?<![\p{L}\p{N}_])_([^_]+)_(?![\p{L}\p{N}_])/gu, '$1').slice(0, 90), b: [] }; out[w].push(part); block = null; continue; }
     if (k) { if (!part) { part = { name: '', b: [] }; out[w].push(part); } block = { k: k as BlockKind, l: rest ? [rest] : [] }; part.b.push(block); if (tail) loose++; tail = 0; continue; }
