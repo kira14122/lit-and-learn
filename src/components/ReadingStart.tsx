@@ -5,6 +5,7 @@ import { ActIcon, askLesson, QUIET } from './activityShell';
 import type { Kept } from './activityShell';
 import { BoardIcon } from './boardUi';
 import { unwrap } from './activityText';
+import { labelsOf } from './readingAnswer';
 import { readOwn, splitOwn } from './readingImport';
 import { fileText } from './readingFile';
 import { ReadingUnit, UNIT_CSS } from './ReadingUnit';
@@ -29,12 +30,12 @@ interface Props { s: Kept<ReadDoc>; d: ReadDoc; first: string;
   onWritten: (r: Got, by: Writer) => void; onOwnAI: () => void }
 
 export const ReadingStart: React.FC<Props> = ({ s, d, first, onText, onOwn, onWritten, onOwnAI }) => {
-  const [way, setWay] = useState<Way>(''), [text, setTextBox] = useState(d.text), [qs, setQs] = useState(''), [name, setName] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [left, setLeft] = useState<string[] | null>(null), [about, setAbout] = useState(''), [use, setUse] = useState(''), [words, setWords] = useState(300), [level, setLevel] = useState(d.level), pick = useRef<HTMLInputElement>(null), alive = useRef(true);
+  const [way, setWay] = useState<Way>(d.rk ?? ''), [lab, setLab] = useState<Partial<ReadDoc>>({}), [text, setTextBox] = useState(d.text), [qs, setQs] = useState(''), [name, setName] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [left, setLeft] = useState<string[] | null>(null), [about, setAbout] = useState(''), [use, setUse] = useState(''), [words, setWords] = useState(300), [level, setLevel] = useState(d.level), pick = useRef<HTMLInputElement>(null), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const go = (w: Way) => { setWay(w); setBad(''); setLeft(null); };
   const tidy = (t: string) => unnumber(unwrap(t)).slice(0, MAX), keep = (n: string) => { const old = s.cur.current!.name.trim(); return n && (!old || old === first) ? n : s.cur.current!.name; };
   /** A whole worksheet goes into its two boxes by itself. */
-  const share = (raw: string, all: boolean) => { const x = splitOwn(raw); if (x.title) setName(x.title); setTextBox(tidy(x.text)); if (x.questions) { setQs(x.questions); if (way === 'text') setWay('own'); } else if (all) setQs(''); return x; };
+  const share = (raw: string, all: boolean) => { const { rest, kind, unit, about: topic } = labelsOf(raw), x = splitOwn(rest); setLab({ ...(unit ? { unit } : {}), ...(topic ? { about: topic } : {}), ...(kind ? { rk: kind } : {}) }); if (x.title) setName(x.title); setTextBox(tidy(x.text)); if (x.questions) { setQs(x.questions); if (way === 'text') setWay('own'); } else if (all) setQs(''); return x; };
   const paste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => { const raw = e.clipboardData.getData('text/plain'), t = e.currentTarget; if (!raw || t.value.trim() && !(t.selectionStart === 0 && t.selectionEnd === t.value.length)) return; e.preventDefault(); setBad(''); const x = share(raw, false); if (unwrap(x.text).length > MAX) s.say('This text is too long for one lesson. The end was left out'); else if (x.questions) s.say(way === 'text' ? 'Your text has questions, so they are here too' : 'The questions are in the other box'); else if (x.title) s.say('The first line is now the title'); };
   const file = async (f: File | undefined) => {
     if (!f || busy) return; setBad(''); setLeft(null); setBusy('file');
@@ -43,9 +44,9 @@ export const ReadingStart: React.FC<Props> = ({ s, d, first, onText, onOwn, onWr
     finally { if (alive.current) setBusy(''); if (pick.current) pick.current.value = ''; }
   };
   const read = (sure = false) => {
-    setBad(''); const t = tidy(text); if (countWords(t) < 20) { setBad('First add your text.'); return; } if (!qs.trim()) { onText(setText(d, t), keep(name)); return; }
+    setBad(''); const t = tidy(text); if (countWords(t) < 20) { setBad('First add your text.'); return; } if (!qs.trim()) { onText(setText({ ...d, ...lab }, t), keep(name)); return; }
     const r = readOwn(qs); if (!r.qs.length) { setBad('I found no questions. Each question needs a number, for example “1.”, and each choice a letter, for example “A.”.'); return; }
-    if (r.left.length && !sure) { setLeft(r.left); return; } onOwn(ownLesson(d, t, r.qs), keep(name), r.qs.length);
+    if (r.left.length && !sure) { setLeft(r.left); return; } onOwn(ownLesson({ ...d, ...lab }, t, r.qs), keep(name), r.qs.length);
   };
   const write = async () => {
     if (busy) return; if (about.trim().length < 3) { setBad('First type a topic.'); return; } setBad(''); setBusy('*');
@@ -59,7 +60,7 @@ export const ReadingStart: React.FC<Props> = ({ s, d, first, onText, onOwn, onWr
   return <div className="rs"><input ref={pick} type="file" hidden accept=".docx,.pdf,.txt,.doc" onChange={e => void file(e.target.files?.[0])} /><div>
     {way === '' && <><h1>New reading</h1><div className="rs-w">{([['unit', 'unit', 'Unit text with grammar', 'Monday. A short text, simple questions, a talk, and your grammar point. Your own Gemini or Claude writes it.'], ['long', 'long', 'Long text with crossword', 'Wednesday. A long text, less direct questions, long answers, and words for a crossword. Your own Gemini or Claude writes it.'], ['text', 'text', 'I have a text', 'Paste it. The AI writes the questions.'], ['own', 'file', 'I have a text and questions', 'Your words stay the same. The AI only finds the answers in the text.'], ['topic', 'idea', 'I only have a topic', 'The AI writes the text and the questions.']] as [Way, string, string, string][]).map(([w, icon, h, p]) => <button key={w} type="button" onClick={() => go(w)}><i><ActIcon name={icon} size={24} /></i><span><h2>{h}</h2><p>{p}</p></span><ActIcon name="next" /></button>)}</div></>}
     {(way === 'unit' || way === 'long') && <>{Back}<ReadingUnit key={way} long={way === 'long'} s={s} d={d} onMade={(x, title, n) => onOwn(x, keep(title), n)} /></>}
-    {way === 'text' && <>{Back}<h1>I have a text</h1><div className="rs-c">{Box(text, setTextBox, 'Text', 'Paste your text here', true)}</div><div className="rs-e">{Bad(text.trim() ? `${countWords(text)} words` : 'You can also open a Word file or a PDF.')}<div><button type="button" className="bd-btn" disabled={!!busy} onClick={() => pick.current?.click()}>{busy === 'file' ? 'Opening…' : 'Open a PDF or Word file'}</button><button type="button" className="bd-btn main" disabled={!text.trim() || !!busy} onClick={() => { setQs(''); const t = tidy(text); if (t) onText(setText(d, t), keep(name)); }}>Use this text</button></div></div></>}
+    {way === 'text' && <>{Back}<h1>I have a text</h1><div className="rs-c">{Box(text, setTextBox, 'Text', 'Paste your text here', true)}</div><div className="rs-e">{Bad(text.trim() ? `${countWords(text)} words` : 'You can also open a Word file or a PDF.')}<div><button type="button" className="bd-btn" disabled={!!busy} onClick={() => pick.current?.click()}>{busy === 'file' ? 'Opening…' : 'Open a PDF or Word file'}</button><button type="button" className="bd-btn main" disabled={!text.trim() || !!busy} onClick={() => { setQs(''); const t = tidy(text); if (t) onText(setText({ ...d, ...lab }, t), keep(name)); }}>Use this text</button></div></div></>}
     {way === 'own' && <>{Back}<h1>I have a text and questions</h1><div className="rs-2"><div className="rs-c"><h2>{name || 'Your text'}</h2><p>{text.trim() ? `${countWords(text)} words` : 'Paste it, or open a file.'}</p>{Box(text, setTextBox, 'Text', 'Paste your text here. If you paste the whole worksheet, the questions go to the other box.', true)}</div>
       <div className="rs-c"><h2>Your questions</h2><p>{n ? `${n} ${n === 1 ? 'question' : 'questions'} found` : 'With numbers, A B C, and the answers if you have them.'}</p>{Box(qs, setQs, 'Questions', '1. Why did they start the project?\nA. They were bored.\nB. They wanted to help.\nC. They needed money.\n\nAnswers: 1 B')}</div></div>
       {left && <div className="rs-l" role="alert"><p><b>These lines are no question, so they will be left out:</b></p>{left.slice(0, 40).map((l, i) => <p key={i}>{l}</p>)}</div>}

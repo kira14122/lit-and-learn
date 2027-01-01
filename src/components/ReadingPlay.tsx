@@ -58,6 +58,10 @@ const READ: Step = { k: 'read', n: 'Read', s: 'Read', ins: '' }, CROSS: Step = {
 export type Big = 'pick' | 'q' | 'g' | 's' | number;
 /** What the class sees. */
 export type View = 'text' | 'both' | 'questions';
+/** From your list: the reading opens at the grammar sentences or at the crossword. If the class was already there, it goes on where it was. */
+export type GoTo = 'gram' | 'cross';
+const GO = (id: string) => `ll_reading_go_${id}`;
+export const startAt = (id: string, k: GoTo): void => { try { sessionStorage.setItem(GO(id), k); } catch { /* a private window: the reading opens at the beginning */ } };
 /** Where the class is: the step, the question, what is shown. It stays when you go to the edit page and come back. */
 export const usePlay = (d: ReadDoc | undefined, /** The lesson, so that you find it as you left it. */ key = '', /** The crossword of the words of this lesson. */ grid?: CrossDoc | null) => {
   const cross = useCross(grid), /** The question that opened the text, when only the questions are on the screen. */ [peek, setPeek] = useState(''), [help, setHelp] = useState(false), [used, setUsed] = useState<Set<string>>(new Set());
@@ -70,11 +74,17 @@ export const usePlay = (d: ReadDoc | undefined, /** The lesson, so that you find
   const text = d?.text, marks = useMarks(text), [large, setLarge] = useState<{ v: Big; at: number; n: number; /** The paragraph came from a question: what was on the screen before. */ from?: { v: Big | null } } | null>(null);
   const M = useMemo(() => d ? matchOf(d) : { words: [], means: [] }, [d]), mkey = M.means.join('|'), oldKey = useRef(''); useEffect(() => { if (oldKey.current && oldKey.current !== mkey) { setPair({}); setWord(-1); setTold(z => z.has('match') ? flip(z, 'match') : z); } oldKey.current = mkey; }, [mkey]);
   // You open the crossword or the grammar lesson and come back: the place, the answers and the marks are still there, in this tab.
+  // The step right now, also while the place of last time comes back.
+  const was = useRef(0); was.current = step;
   const sig = useMemo(() => d ? JSON.stringify([d.text, d.qs, d.on, grid?.lay]).length + ':' + d.text.slice(0, 40) + JSON.stringify(grid?.lay.map(p => [p.row, p.col])) : '', [d, grid]), store = `ll_reading_${key}`, back0 = useRef(false);
   useEffect(() => {
     if (!d || back0.current) return; back0.current = true; if (!key) return;
-    try { const x = JSON.parse(sessionStorage.getItem(store) || 'null'); if (!x || x.sig !== sig) return; setStep(x.step); setSel(x.sel); setTold(new Set(x.told)); setLit(new Set(x.lit)); setMine(x.mine); setSeen(new Set(x.seen)); setOpen(new Set(x.open)); setPair(x.pair); setMost(x.most); setCalm(x.calm); setSplit(x.split); setZoom(x.zoom); marks.load(x.marks); cross?.setEnt(x.ent || {}); } catch { /* it begins at the start */ }
+    try { const x = JSON.parse(sessionStorage.getItem(store) || 'null'); if (!x || x.sig !== sig) return; was.current = x.step; setStep(x.step); setSel(x.sel); setTold(new Set(x.told)); setLit(new Set(x.lit)); setMine(x.mine); setSeen(new Set(x.seen)); setOpen(new Set(x.open)); setPair(x.pair); setMost(x.most); setCalm(x.calm); setSplit(x.split); setZoom(x.zoom); marks.load(x.marks); cross?.setEnt(x.ent || {}); } catch { /* it begins at the start */ }
   }, [d]);
+  // You clicked Grammar or Crossword in the list. A new crossword needs a moment before it is there.
+  const [goTo, setGoTo] = useState<string | null>(() => { try { return key ? sessionStorage.getItem(GO(key)) : null; } catch { return null; } });
+  useEffect(() => { try { if (key) sessionStorage.removeItem(GO(key)); } catch { /* a private window */ } }, [key]);
+  useEffect(() => { const i = goTo ? steps.findIndex(x => x.k === goTo) : -1; if (i < 0) return; setGoTo(null); if (i !== was.current) go(i); }, [goTo, steps]);
   useEffect(() => { if (!d || !key || !back0.current) return; try { sessionStorage.setItem(store, JSON.stringify({ sig, step, sel, told: [...told], lit: [...lit], mine, seen: [...seen], open: [...open], pair, most, calm, split, zoom, marks: marks.marks, ent: cross?.ent })); } catch { /* only a convenience */ } }, [sig, step, sel, told, lit, mine, seen, open, pair, most, calm, split, zoom, marks.marks, cross?.ent]);
   /** For the next class: no answers, no marks, from the first activity. */
   const restart = () => { setStep(0); setSel(0); setAll(false); setTold(new Set()); setLit(new Set()); setMine({}); setSeen(new Set()); setOpen(new Set()); setPair({}); setWord(-1); cross?.clear(); setPeek(''); setHelp(false); setUsed(new Set()); setMost('both'); setCalm('questions'); marks.load([]); marks.setBar(false); setLarge(null); };
@@ -86,7 +96,7 @@ export const usePlay = (d: ReadDoc | undefined, /** The lesson, so that you find
   // One question stays alone also when you go to the next one. A paragraph, or a part of the crossword, only here.
   const big: Big | null = !large || !part ? null : large.v === 'q' ? part.k === 'read' || part.k === 'cross' ? null : 'q' : large.at === at && large.n === n ? large.v : null, setBig = (v: Big | null) => { if (v === 'q') { setAll(false); setPeek(''); } if (v === null && seen0 !== 'questions') keep(); setLarge(v === null ? null : { v, at, n }); }, view: View = big === 'q' ? 'questions' : typeof big === 'number' ? 'text' : seen0,
     from = typeof big === 'number' ? large?.from : undefined, /** What the class sees behind the paragraph. */ behind: View = typeof big !== 'number' ? view : from?.v === 'q' ? 'questions' : seen0;
-  const go = (s: number, q = 0) => { if (!steps[s]) return; if (steps[s].k === 'read' || steps[s].k === 'cross') setLarge(null); setStep(s); setSel(q); setMost(v => v === 'text' ? 'both' : v); setCalm('questions'); setPeek(''); };   // another activity: show it
+  const go = (s: number, q = 0) => { if (!steps[s]) return; setGoTo(null); if (steps[s].k === 'read' || steps[s].k === 'cross') setLarge(null); setStep(s); setSel(q); setMost(v => v === 'text' ? 'both' : v); setCalm('questions'); setPeek(''); };   // another activity: show it
   const last = (s: number) => { const k = steps[s]?.k; return !k || FREE.includes(k) ? 0 : nums.filter(x => x.k === k).length - 1; };
   const next = () => { if (!talk && !all && n < its.length - 1) setSel(n + 1); else go(at + 1); }, back = () => { if (!talk && !all && n) setSel(n - 1); else if (at) go(at - 1, all ? 0 : last(at - 1)); };
   const has = (x: Num): string => !d ? '' : x.k === 'gram' ? (find(d.text, bare(x.q.t)) ? bare(x.q.t) : '') : x.k === 'wd' ? ((f => f ? d.text.slice(f.a, f.b) : '')(wordIn(d.text, x.q.s || ''))) : x.k === 'head' || x.k === 'gist' || (x.k === 'tf' && x.q.a === 2) ? '' : x.q.e && find(d.text, x.q.e) ? x.q.e : '';

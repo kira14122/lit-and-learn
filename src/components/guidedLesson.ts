@@ -25,6 +25,12 @@ const partsOf = (v: any): Part[] => (Array.isArray(v) ? v : []).slice(0, 30).map
 export const readGuided = (x: any): GuidedDoc => ({ ...emptyGuided(), level: text(x?.level, 4) || 'B1', gp: text(x?.gp, 160), ...(Number.isFinite(x?.seed) ? { seed: x.seed } : {}), ...(x?.chk === true ? { chk: true } : {}), ...(unitOf(x?.unit)[0] ? { unit: String(x.unit) } : {}), ...(text(x?.about, ABOUT_MAX).trim() ? { about: text(x.about, ABOUT_MAX) } : {}), d: partsOf(x?.d), p: partsOf(x?.p), s: partsOf(x?.s), l: partsOf(x?.l) });
 /** [unit, lesson], and 0 when there is none. */
 export const unitOf = (s: unknown): [number, number] => { const m = /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(String(s ?? '')); return m && +m[1] ? [+m[1], +(m[2] ?? 0)] : [0, 0]; };
+/** 2.2 is "Unit 2, week 2" for a reading. A unit of one week is only "Unit 2". */
+export const placeName = (s: unknown): string => { const [u, w] = unitOf(s); return u ? `Unit ${u}${w > 1 ? `, week ${w}` : ''}` : ''; };
+/** The same from a text file: "2, lesson 1" is 2.1. */
+export const unitLine = (s: string): string | undefined => { const u = s.match(/(\d{1,2})(?:\D+(\d{1,2}))?/); return u && +u[1] ? `${+u[1]}${u[2] ? `.${+u[2]}` : ''}` : undefined; };
+/** A few words about the lesson, from a text file. A long line is cut after a word. */
+export const aboutLine = (s: string): string => { const t = one(bare(s.replace(/^["“](.*)["”]$/, '$1'))); return t.length > ABOUT_MAX ? `${t.slice(0, ABOUT_MAX - 1).replace(/[\s,;:]+\S*$/, '')}…` : t; };
 export const emptyVocab = (): GuidedDoc => ({ ...emptyGuided(), kind: 'vocab' });
 export const readVocab = (x: any): GuidedDoc => ({ ...readGuided(x), kind: 'vocab' });
 
@@ -307,8 +313,8 @@ export const readGuidedAnswer = (raw: string): Got | null => {
     if (inChanges) { if (!k) { const c = s.replace(NUM, ''); if (NONE.test(c)) break; out.changes!.push(c); continue; } inChanges = false; }
     if (stop && !k) continue; stop = false;   // words of the AI after the lesson
     if (k === 'title') { out.title = rest.replace(/^["“](.*)["”]$/, '$1').replace(/\*/g, '').slice(0, 80); continue; }
-    if (k === 'unit') { const u = rest.match(/(\d{1,2})(?:\D+(\d{1,2}))?/); if (u && +u[1]) out.unit = `${+u[1]}${u[2] ? `.${+u[2]}` : ''}`; continue; }
-    if (k === 'about') { const t = one(bare(rest.replace(/^["“](.*)["”]$/, '$1'))); if (t) out.about = t.length > ABOUT_MAX ? `${t.slice(0, ABOUT_MAX - 1).replace(/[\s,;:]+\S*$/, '')}…` : t; continue; }
+    if (k === 'unit') { const u = unitLine(rest); if (u) out.unit = u; continue; }
+    if (k === 'about') { const t = aboutLine(rest); if (t) out.about = t; continue; }
     if (k === 'sheet') { w = /word ?list|^words\b/i.test(rest) ? 'l' : /^\W*(?:\d\W*)?(?:speak|talk|discuss|conversation|partner|interview)/i.test(rest) ? 's' : /practi[cs]e|activit/i.test(rest) || !/discovery/i.test(rest) && /^\W*2\b|sheet 2/i.test(`${rest || m![1]}`) ? 'p' : 'd'; part = null; block = null; continue; }
     if (k === 'part') { part = { name: rest.replace(/^(?:(?:part|activity)\s*\d{1,2}\s*[.:)–-]?|\d{1,2}\s*[.:)–-])\s+/i, '').replace(/\*/g, '').replace(/(?<![\p{L}\p{N}_])_([^_]+)_(?![\p{L}\p{N}_])/gu, '$1').slice(0, 90), b: [] }; out[w].push(part); block = null; continue; }
     if (k) { if (!part) { part = { name: '', b: [] }; out[w].push(part); } block = { k: k as BlockKind, l: rest ? [rest] : [] }; part.b.push(block); if (tail) loose++; tail = 0; continue; }

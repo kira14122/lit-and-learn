@@ -4,6 +4,7 @@
 import { emptyCross, readCross, shuffle, size, squares, withGrid } from './crosswordGrid';
 import type { CrossDoc, XItem } from './crosswordGrid';
 import { readAsks, unwrap } from './activityText';
+import { ABOUT_MAX, unitOf } from './guidedLesson';
 
 export type Part = 'pre' | 'match' | 'gist' | 'head' | 'tf' | 'mc' | 'sa' | 'wd' | 'lr' | 'gram' | 'talk';
 /** The parts that are lists of questions. */
@@ -16,6 +17,11 @@ export interface RQ { t: string; o?: string[]; a?: number; s?: string; e?: strin
 /** Something in the text that you should check. n = what the page says, u = its address, l = its name. */
 export interface Fact { t: string; n: string; u: string; l: string; ok?: 1 }
 export type WordUse = 'find' | 'cross' | 'both';
+/** unit = the short text of Monday, with grammar. long = the long text of Wednesday, with a crossword. */
+export type TextKind = 'unit' | 'long';
+/** What a reading is. An older one does not say it, so its parts decide: grammar sentences or a crossword. Undefined = only you know it. */
+export const textKind = (rk: unknown, gram: boolean, cross: boolean): TextKind | undefined => rk === 'unit' || rk === 'long' ? rk : gram === cross ? undefined : gram ? 'unit' : 'long';
+export const kindOfDoc = (d: ReadDoc): TextKind | undefined => textKind(d.rk, d.on.gram && d.qs.gram.some(q => q.t.trim()), d.on.wd && d.wu !== 'find' && crossWords(d).length > 2);
 export interface ReadDoc {
   kind: 'reading'; v: 1; level: string; src: string; text: string; on: Record<Part, boolean>;
   pre: string; keys: { w: string; m: string }[];
@@ -24,6 +30,7 @@ export interface ReadDoc {
   qs: Record<List, RQ[]>; more: Record<List, RQ[]>;
   /** The grammar of the week, the task for its sentences, and on paper: gaps, or a line for the answer. gl = your grammar lesson. */
   gp: string; task: string; gap: boolean; gl: string; /** The words of the text: to find, in a crossword, or both. */ wu: WordUse; /** The squares of the crossword. Its words and definitions are the words of the lesson. */ grid: CrossDoc | null; /** Before, the crossword was a page of its own. */ cw: string; facts: Fact[]; notes: string;
+  /** Only for your list: the unit and the week in it (2.2 is Unit 2, week 2), what the text is about, and the kind of text. */ unit?: string; about?: string; rk?: TextKind;
 }
 /** s = the short name, for the TV. max = how many the AI writes. */
 export const PARTS: { k: Part; n: string; s: string; ins: string; max: number }[] = [
@@ -185,8 +192,10 @@ export const readRead = (x: any): ReadDoc => {
   const heads = (Array.isArray(x?.heads) ? x.heads : []).map(str), any = heads.some((h: string) => h.trim()), H = any ? sized(heads, n) : [], order = Array.isArray(x?.order) ? x.order : [];
   return { ...e, level: ['A2', 'B1', 'B2', 'C1'].includes(x?.level) ? x.level : 'B1', src: str(x?.src), text, on: Object.fromEntries(PARTS.map(p => [p.k, typeof x?.on?.[p.k] === 'boolean' ? x.on[p.k] : e.on[p.k]])) as ReadDoc['on'], pre: str(x?.pre), keys: (Array.isArray(x?.keys) ? x.keys : []).filter((w: any) => typeof w?.w === 'string').map((w: any) => ({ w: w.w, m: str(w.m) })), heads: H, extra: str(x?.extra), hk: any ? sized((Array.isArray(x?.hk) ? x.hk : []).map(str), n) : [],
     order: [...order].sort((a, b) => a - b).every((v, i) => v === i) && order.length === H.length + 1 ? order : H.length ? mixed(H.length + 1) : [], qs: lists(k => list(x?.qs?.[k], k)), more: lists(k => list(x?.more?.[k], k)),
-    gp: str(x?.gp), task: str(x?.task), gap: x?.gap === true, gl: str(x?.gl), wu: ['find', 'cross', 'both'].includes(x?.wu) ? x.wu : str(x?.cw) ? 'cross' : 'find', grid: x?.grid?.lay?.length ? { ...readCross(x.grid), ent: {} } : null, cw: str(x?.cw), notes: str(x?.notes), facts: (Array.isArray(x?.facts) ? x.facts : []).filter((f: any) => typeof f?.t === 'string').map((f: any): Fact => ({ t: f.t, n: str(f.n), u: /^https?:\/\//i.test(str(f.u)) ? f.u : '', l: str(f.l), ...(f.ok ? { ok: 1 } : {}) })) };
+    gp: str(x?.gp), task: str(x?.task), gap: x?.gap === true, gl: str(x?.gl), wu: ['find', 'cross', 'both'].includes(x?.wu) ? x.wu : str(x?.cw) ? 'cross' : 'find', grid: x?.grid?.lay?.length ? { ...readCross(x.grid), ent: {} } : null, cw: str(x?.cw), notes: str(x?.notes), facts: (Array.isArray(x?.facts) ? x.facts : []).filter((f: any) => typeof f?.t === 'string').map((f: any): Fact => ({ t: f.t, n: str(f.n), u: /^https?:\/\//i.test(str(f.u)) ? f.u : '', l: str(f.l), ...(f.ok ? { ok: 1 } : {}) })), ...placeOf(x) };
 };
+/** Where a reading stands in your list. */
+const placeOf = (x: any): Pick<ReadDoc, 'unit' | 'about' | 'rk'> => ({ ...(unitOf(x?.unit)[0] ? { unit: String(x.unit) } : {}), ...(str(x?.about).trim() ? { about: str(x.about).slice(0, ABOUT_MAX) } : {}), ...(x?.rk === 'unit' || x?.rk === 'long' ? { rk: x.rk } : {}) });
 
 // ── What the AI is asked ────────────────────────────────────────────────────
 const LEVEL: Record<string, string> = { A2: 'A2 (elementary)', B1: 'B1 (intermediate)', B2: 'B2 (upper intermediate)', C1: 'C1 (advanced)' };
@@ -295,7 +304,7 @@ const pickTF = (l: RQ[], n: number, have: RQ[], crowd: Crowd): RQ[] => { let out
 type Crowd = (some: RQ[], all: RQ[]) => RQ;
 /** Puts the lesson of the AI into your lesson. Your own questions stay. What is too much waits for the "another one" button. */
 export const merge = (d: ReadDoc, g: Got, want: Want): ReadDoc => {
-  const fresh = g.text !== d.text, b: ReadDoc = fresh ? { ...emptyRead(), level: d.level, src: d.src, on: d.on, gp: d.gp, task: d.task, gl: d.gl, wu: d.wu, text: g.text } : d, r: ReadDoc = { ...b, qs: { ...b.qs }, more: { ...b.more } };
+  const fresh = g.text !== d.text, b: ReadDoc = fresh ? { ...emptyRead(), ...placeOf(d), level: d.level, src: d.src, on: d.on, gp: d.gp, task: d.task, gl: d.gl, wu: d.wu, text: g.text } : d, r: ReadDoc = { ...b, qs: { ...b.qs }, more: { ...b.more } };
   if (g.task && g.qs.gram.length && !b.task.trim()) r.task = g.task;
   if (want.pre || fresh) { if (g.pre && !b.pre.trim()) r.pre = g.pre; if (g.keys.length && !b.keys.length) r.keys = g.keys; }
   if (g.heads.length && (want.head || fresh) && !b.heads.some(h => h.trim())) { r.heads = g.heads; r.extra = g.extra; r.hk = g.heads.map(() => ''); r.order = mixed(g.heads.length + 1); }
@@ -407,7 +416,7 @@ export const applyProof = (d: ReadDoc, items: Seek[], got: Found[]): ReadDoc => 
 };
 /** A lesson from your own text and questions. n = the number in your file. */
 export const ownLesson = (d: ReadDoc, text: string, qs: { k: List; q: RQ; given: boolean }[]): ReadDoc => {
-  const r: ReadDoc = { ...emptyRead(), level: d.level, src: d.src, text }; if (!qs.length) return r;
+  const r: ReadDoc = { ...emptyRead(), ...placeOf(d), level: d.level, src: d.src, text }; if (!qs.length) return r;
   r.on = Object.fromEntries(PARTS.map(p => [p.k, qs.some(x => x.k === p.k)])) as ReadDoc['on']; r.qs = lists(k => qs.filter(x => x.k === k).map(({ q, given }): RQ => k === 'talk' ? { t: q.t } : k === 'match' || k === 'gram' ? { t: q.t, s: q.s || '' } : k === 'lr' ? { t: q.t, s: q.s || '', e: '' } : k === 'wd' ? { t: q.t, s: q.s || '', ...(given ? { k: 'ok' } : { ai: '-' }) } : { ...q, ...(q.o || k === 'tf' ? { a: q.a ?? 0 } : { s: q.s || '' }), e: q.e || '', ...(given ? {} : { ai: '-' }) }));
   return r;
 };

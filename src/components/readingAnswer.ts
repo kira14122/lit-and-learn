@@ -3,8 +3,9 @@
 // that reads the whole answer. The numbers of a list often disappear when you copy it, so nothing here needs them.
 import { unwrap } from './activityText';
 import { shuffle } from './crosswordGrid';
+import { aboutLine, unitLine } from './guidedLesson';
 import { bare, find, grammarOf, realProof, unnumber } from './readingText';
-import type { Fact, List, RQ } from './readingText';
+import type { Fact, List, RQ, TextKind } from './readingText';
 
 // ── The request ─────────────────────────────────────────────────────────────
 export type AskPart = 'match' | 'tf' | 'ng' | 'sa' | 'talk' | 'mc' | 'lr';
@@ -84,7 +85,7 @@ Every name, date and number in the text, ${END}`;
 };
 
 // ── The answer ──────────────────────────────────────────────────────────────
-export interface Answer { title: string; text: string; qs: { k: List; q: RQ; given: boolean }[]; task: string; facts: Fact[]; notes: string; /** Lines that have no place in the lesson. */ left: string[] }
+export interface Answer extends Labels { title: string; text: string; qs: { k: List; q: RQ; given: boolean }[]; task: string; facts: Fact[]; notes: string; /** Lines that have no place in the lesson. */ left: string[] }
 type Sec = 'match' | 'mc' | 'lr' | 'wd' | 'tf' | 'sa' | 'gram' | 'talk';
 type Name = Sec | 'key' | 'facts';
 const NAMES: [Name, RegExp][] = [
@@ -142,10 +143,23 @@ const withProof = (L: string[], text: string, n: number): string[] => {
   return out;
 };
 
+/** The first lines of a text file say where the reading belongs. They are no part of the text. */
+export interface Labels { unit?: string; about?: string; kind?: TextKind }
+export const labelsOf = (raw: string): Labels & { rest: string } => {
+  const out: Labels = {}, L = raw.replace(/\r\n?/g, '\n').split('\n'); let seen = false;
+  for (let i = 0; i < Math.min(L.length, 40); i++) {
+    const s = plainLine(L[i]), m = s.match(/^(UNIT|KIND|ABOUT)\s*[:：]\s*(.*)$/); if (!m) { if (seen && count(s) > 14) break; continue; }
+    seen = true; L[i] = ''; if (m[1] === 'UNIT') out.unit ??= unitLine(m[2]); else if (m[1] === 'ABOUT') out.about ??= aboutLine(m[2]) || undefined; else out.kind ??= /long|wednesday/i.test(m[2]) ? 'long' : /unit|monday|short/i.test(m[2]) ? 'unit' : undefined;
+  }
+  return { ...out, rest: seen ? L.join('\n') : raw };
+};
+
 /** Finds the title, the text, the questions, the answers and the facts in the whole answer. Null when there is no text in it. */
 export const readAnswer = (raw: string): Answer | null => {
   // The whole chat was copied: the lesson begins after your request.
   const at = raw.lastIndexOf(END); if (at >= 0) raw = raw.slice(at + END.length);
+  // The signs of a code block are no part of the lesson.
+  const { rest, ...labels } = labelsOf(raw.replace(/^[ \t>]*(?:```|~~~)[^\n]*$/gm, '')); raw = rest;
   const L = raw.replace(/\r\n?/g, '\n').split('\n'), head: string[] = [], none = (): Record<Sec, string[]> => ({ match: [], mc: [], lr: [], wd: [], tf: [], sa: [], gram: [], talk: [] }), part = none(), key = none(), facts: string[] = [], left: string[] = [];
   let now: Sec | '' = '', inKey = false, inFacts = false, begun = false;
   for (const x of L) {
@@ -258,7 +272,7 @@ export const readAnswer = (raw: string): Answer | null => {
     if (!first && cells.length < 2 && !NUM.test(cells[0]) && !/^[-•·*]\s/.test(cells[0]) && (t.length > 140 || /^(?:(?:a|one|two|three|some) )?notes?\b|^please\b|^i (?:did|could|used|have|was)\b/i.test(t))) { notes.push(t); continue; }
     F.push({ t, n, u, l });
   }
-  return { title: title.slice(0, 80), text, qs, task, facts: F.slice(0, 40), notes: notes.join(' ').slice(0, 900), left: left.filter(s => count(s) > 1) };
+  return { ...labels, title: title.slice(0, 80), text, qs, task, facts: F.slice(0, 40), notes: notes.join(' ').slice(0, 900), left: left.filter(s => count(s) > 1) };
 };
 /** On paper: gaps when the grammar is one or two words and there is nothing to answer. */
 export const gapsFit = (qs: RQ[]): boolean => qs.length > 0 && !qs.some(q => q.s?.trim()) && qs.every(q => { const g = grammarOf(q.t); return g.length > 0 && g.every(w => count(w) < 4); });

@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { QUIET } from './activityShell';
 import type { Kept } from './activityShell';
 import { listBoards } from './boardStore';
+import { placeName } from './guidedLesson';
 import { countWords, emptyRead, ownLesson } from './readingText';
 import type { List, ReadDoc } from './readingText';
 import { gapsFit, GRAMMAR, KINDS, LONG_PARTS, longAsk, readAnswer, UNIT_PARTS, unitAsk } from './readingAnswer';
@@ -40,12 +41,14 @@ export const ReadingUnit: React.FC<{ s: Kept<ReadDoc>; d: ReadDoc; /** The long 
   const ask = useMemo(() => (long ? longAsk : unitAsk)({ ...a, not }), [a, not, long]); useEffect(() => setCopied(false), [ask]);
   const copy = async () => { if (a.how === 'own' && !a.topic.trim()) { setBad('First type your topic.'); return; } if (other && !a.gp.trim()) { setBad('First type your grammar point.'); return; } try { await navigator.clipboard.writeText(ask); setCopied(true); } catch { (document.querySelector('.ru-r') as HTMLTextAreaElement | null)?.select(); setBad('Press Cmd+C or Ctrl+C to copy the request.'); } };
   const got = useMemo(() => { try { return raw.trim() ? readAnswer(raw) : null; } catch (e) { console.error('Answer:', e); return null; } }, [raw]), n = (k: List) => got?.qs.filter(q => q.k === k).length || 0;
+  /** The file says itself what kind of text it is. */
+  const far = got?.kind ? got.kind === 'long' : long, place = placeName(got?.unit ?? d.unit);
   const make = () => {
     if (!got) { setBad('There is no reading in this answer yet. Copy the whole answer, from the title to the end.'); return; } const qs = got.qs.filter(q => q.q.t.trim()), gram = qs.filter(q => q.k === 'gram').map(q => q.q);
-    onMade({ ...ownLesson({ ...emptyRead(), level: a.level }, got.text.slice(0, 6700), qs), gp: a.gp.trim(), task: got.task, gap: gapsFit(gram), facts: got.facts, notes: got.notes, wu: long ? 'cross' : 'find' }, got.title, qs.length);
+    onMade({ ...ownLesson({ ...emptyRead(), level: a.level }, got.text.slice(0, 6700), qs), unit: got.unit ?? d.unit, about: got.about ?? d.about, rk: far ? 'long' : 'unit', gp: far ? '' : a.gp.trim(), task: got.task, gap: gapsFit(gram), facts: got.facts, notes: got.notes, wu: far ? 'cross' : 'find' }, got.title, qs.length);
   };
   const Sel = (label: string, v: string | number, l: (string | number)[], on: (v: string) => void, names?: string[]) => <label>{label}<select className="ac-f" value={v} onChange={e => on(e.target.value)}>{l.map((x, i) => <option key={x} value={x}>{names?.[i] ?? x}</option>)}</select></label>;
-  const list = (['match', 'mc', 'lr', 'tf', 'sa', 'gram', 'wd', 'talk'] as List[]).filter(n).map(k => `${n(k)} ${NAME[k]![n(k) === 1 ? 0 : 1]}`), want: List[] = long ? [...(a.parts.mc ? ['mc'] : []), ...(a.parts.lr ? ['lr'] : []), ...(a.parts.ng ? ['tf'] : []), 'wd', ...(a.parts.talk ? ['talk'] : [])] as List[] : [...(a.parts.match ? ['match'] : []), ...(a.parts.tf || a.parts.ng ? ['tf'] : []), ...(a.parts.sa ? ['sa'] : []), ...(a.gp ? ['gram'] : []), ...(a.parts.talk ? ['talk'] : [])] as List[], gone = got ? want.filter(k => !n(k)) : [];
+  const list = (['match', 'mc', 'lr', 'tf', 'sa', 'gram', 'wd', 'talk'] as List[]).filter(n).map(k => `${n(k)} ${NAME[k]![n(k) === 1 ? 0 : 1]}`), want: List[] = long ? [...(a.parts.mc ? ['mc'] : []), ...(a.parts.lr ? ['lr'] : []), ...(a.parts.ng ? ['tf'] : []), 'wd', ...(a.parts.talk ? ['talk'] : [])] as List[] : [...(a.parts.match ? ['match'] : []), ...(a.parts.tf || a.parts.ng ? ['tf'] : []), ...(a.parts.sa ? ['sa'] : []), ...(a.gp ? ['gram'] : []), ...(a.parts.talk ? ['talk'] : [])] as List[], gone = got && far === long ? want.filter(k => !n(k)) : [];
 
   return <><h1>{long ? 'Long text' : 'Unit text'}</h1><div className="rs-2"><section className="rs-c" aria-label="What do you teach?"><h2>{long ? 'What do they read about?' : 'What do you teach this week?'}</h2>
     {!long && <div className="ru-row"><label>Grammar point<select className="ac-f" value={other ? OTHER : a.gp} onChange={e => { const v = e.target.value; setOther(v === OTHER); set({ gp: v === OTHER ? '' : v }); }}><option value="">No grammar point</option>{GRAMMAR.map(g => <option key={g}>{g}</option>)}<option>{OTHER}</option></select></label>{Sel('Level', a.level, ['A2', 'B1', 'B2', 'C1'], level => set({ level }))}</div>}
@@ -60,6 +63,6 @@ export const ReadingUnit: React.FC<{ s: Kept<ReadDoc>; d: ReadDoc; /** The long 
       <div className="ru-st"><b>1</b><div><h3>Give this request to Gemini or Claude</h3><button type="button" className="bd-btn main" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy the request'}</button><textarea className="ac-f ru-r" readOnly aria-label="Request" value={ask} /></div></div>
       <div className="ru-st"><b>2</b><div><h3>Paste its whole answer here</h3><textarea className="ac-f ru-a" style={{ marginTop: 0 }} aria-label="Answer of your AI" {...QUIET} spellCheck={false} value={raw} placeholder="From the title to the facts" onChange={e => { setRaw(e.target.value); setBad(''); }} />
         {got && <p className="ru-found" role="status">{[got.title, `${countWords(got.text)} words in the text`, ...list, ...(got.facts.length ? [`${got.facts.length} ${got.facts.length === 1 ? 'fact' : 'facts'} to check`] : [])].filter(Boolean).join(', ')}</p>}
-        {got && gone.length > 0 && <p className="ru-found no">Not found: {gone.map(k => NAME[k]![1]).join(', ')}</p>}{got && got.text.length > 6700 && <p className="ru-found no">This text is too long for one lesson. The end will be left out.</p>}</div></div>
+        {got && (place || far !== long) && <p className="ru-found">It goes to {place ? `${place}, as the ${far ? 'long' : 'unit'} text` : `the ${far ? 'long' : 'unit'} texts`}.</p>}{got && gone.length > 0 && <p className="ru-found no">Not found: {gone.map(k => NAME[k]![1]).join(', ')}</p>}{got && got.text.length > 6700 && <p className="ru-found no">This text is too long for one lesson. The end will be left out.</p>}</div></div>
       <div className="ru-st"><b>3</b><div><button type="button" className="bd-btn main" disabled={!raw.trim()} onClick={make}>Make the lesson</button>{bad && <p role="alert" style={{ marginTop: 10, color: '#A61B1B', fontWeight: 600 }}>{bad}</p>}</div></div></section></div></>;
 };

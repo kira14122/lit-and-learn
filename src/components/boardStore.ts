@@ -26,7 +26,9 @@ export interface BoardRow { id: string; name: string; pdf: PdfRef | null; update
   /** Grammar lessons and crosswords are kept in the same place: kind is 'lesson', 'crossword', 'gapfill' or 'talk'. base is the ready-made lesson a lesson comes from. */
   kind?: string | null; base?: string | null; unit?: string | null; /** The language that a lesson teaches, for the list. */ about?: string | null;
   /** Grammar and vocabulary: the name of the first part of each worksheet. null = the lesson does not have this worksheet, undefined = we do not know. */
-  hd?: string | null; hp?: string | null; hs?: string | null; hl?: string | null }
+  hd?: string | null; hp?: string | null; hs?: string | null; hl?: string | null;
+  /** Readings: the kind of text, what the class does with the words, and if there are grammar sentences and words (on or off, and one of them). */
+  rk?: string | null; wu?: string | null; cw?: string | null; og?: string | null; g1?: string | null; ow?: string | null; w3?: string | null }
 export interface LibraryPdf { id: string; title: string; skill: string | null; type: string | null; storage_path: string; file_name: string | null; file_size: number | null }
 
 export const newId = (): string => crypto.randomUUID();
@@ -106,8 +108,8 @@ const settled = () => within(5000, Promise.all(closing)).catch(() => {});
 const soon = (ms: number) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 
 const first = (l: any): string | null => Array.isArray(l) && l.length ? String(l[0]?.name ?? '') : null;
-const about = (d: any) => ({ kind: d?.kind, base: d?.base, unit: d?.unit, about: d?.about, ...(d?.kind === 'guided' || d?.kind === 'vocab' ? { hd: first(d.d), hp: first(d.p), hs: first(d.s), hl: first(d.l) } : {}) });
-const ROW = 'id,name,pdf,updated_at,kind:doc->>kind,base:doc->>base,unit:doc->>unit', SHEET = 'about:doc->>about,hd:doc->d->0->>name,hp:doc->p->0->>name,hs:doc->s->0->>name,hl:doc->l->0->>name';
+const about = (d: any) => ({ kind: d?.kind, base: d?.base, unit: d?.unit, about: d?.about, ...(d?.kind === 'guided' || d?.kind === 'vocab' ? { hd: first(d.d), hp: first(d.p), hs: first(d.s), hl: first(d.l) } : {}), ...(d?.kind === 'reading' ? { rk: d.rk, wu: d.wu, cw: d.cw, og: String(!!d.on?.gram), g1: d.qs?.gram?.[0]?.t, ow: String(!!d.on?.wd), w3: d.qs?.wd?.[2]?.t } : {}) });
+const ROW = 'id,name,pdf,updated_at,kind:doc->>kind,base:doc->>base,unit:doc->>unit', SHEET = 'about:doc->>about,hd:doc->d->0->>name,hp:doc->p->0->>name,hs:doc->s->0->>name,hl:doc->l->0->>name,rk:doc->>rk,wu:doc->>wu,cw:doc->>cw,og:doc->on->>gram,g1:doc->qs->gram->0->>t,ow:doc->on->>wd,w3:doc->qs->wd->2->>t';
 
 export const listBoards = async (getToken: GetToken): Promise<BoardRow[]> => {
   await settled(); void tidyComputer();
