@@ -20,7 +20,7 @@ export const drawRead = (box: HTMLElement, d: ReadDoc, title: string, sheet: Rea
   const doc = box.ownerDocument, key = sheet === 'key', easy = sheet === 'b', P = paras(d.text), { list: heads, right } = headList(d);
   const mk = (tag: string, cls: string, into: HTMLElement, text?: string) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; into.append(e); return e; };
   // Version B: the same numbers, so two students can work together. Without headings and "not given".
-  const all = numbered(d).filter(x => !(key && x.k === 'talk') && !(easy && (x.k === 'head' || (x.k === 'tf' && x.q.a === 2))));
+  const all = numbered(d).filter(x => !(key && x.k === 'talk') && !(d.gv && x.k === 'gram') && !(easy && (x.k === 'head' || (x.k === 'tf' && x.q.a === 2))));
   const M = d.on.match ? matchOf(d) : { words: [], means: [] };
   const keys = d.on.pre || (easy && !M.words.length) ? d.keys.filter(w => w.w.trim() && w.m.trim()) : [];
 
@@ -60,13 +60,15 @@ export const drawRead = (box: HTMLElement, d: ReadDoc, title: string, sheet: Rea
     mk('h3', '', p, `${title}${key ? ': answer key' : ''}`);
     if (easy && keys.length) { const g = mk('div', `rd-box${keys.every(w => (w.w + w.m).trim().length < 38) ? ' two' : ''}`, p); keys.forEach(w => { const l = mk('div', '', g); mk('b', '', l, `${w.w.trim()}: `); l.append(w.m.trim()); }); }
     // The words come before the text. In Version B two of them are done.
+    // The question before reading is the first thing on the paper, as on the board.
+    const ask = () => { if (!key && d.on.pre && d.pre.trim()) mk('p', 'rd-ins', p, `Before you read: ${d.pre.trim()}`); };
     if (M.words.length) {
-      mk('h4', 'rd-h', p, 'Match the words'); if (!key) mk('p', 'rd-ins', p, `Write the letter of the right meaning in the box.${easy && M.words.length > 3 ? ' Two are done for you.' : ''}`);
+      ask(); mk('h4', 'rd-h', p, 'Match the words'); if (!key) mk('p', 'rd-ins', p, `Write the letter of the right meaning in the box.${easy && M.words.length > 3 ? ' Two are done for you.' : ''}`);
       const g = mk('div', 'rd-mt', p); M.words.forEach((w, i) => { const a = mk('span', '', g); mk('b', '', a, String(i + 1)); a.append(` ${w.w}`); mk('i', '', g, key || (easy && M.words.length > 3 && i < 2) ? ABC[w.right].toLowerCase() : ''); const m = mk('span', '', g); mk('b', '', m, ABC[i].toLowerCase()); m.append(` ${M.means[i]}`); });
       if (!key) mk('h4', 'rd-h', p, 'Read the text');
     }
     if (!key) {
-      if (d.on.pre && d.pre.trim()) mk('p', 'rd-ins', p, `Before you read: ${d.pre.trim()}`);
+      if (!M.words.length) ask();
       P.forEach((x, i) => {
         const block = (t: string, first: boolean) => { const e = mk('p', 'rd-p', p); e.style.fontSize = `${size}px`; if (first) mk('b', '', e, String(i + 1)); e.append(t); return e; };
         let e = block(x.t, true), left = x.t, first = true;

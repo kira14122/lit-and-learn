@@ -4,17 +4,17 @@
 import { unwrap } from './activityText';
 import { shuffle } from './crosswordGrid';
 import { aboutLine, unitLine } from './guidedLesson';
-import { bare, find, grammarOf, realProof, unnumber } from './readingText';
+import { bare, find, grammarOf, paras, realProof, unnumber } from './readingText';
 import type { Fact, List, RQ, TextKind } from './readingText';
 
 // ── The request ─────────────────────────────────────────────────────────────
-export type AskPart = 'match' | 'tf' | 'ng' | 'sa' | 'talk' | 'mc' | 'lr';
+export type AskPart = 'pre' | 'head' | 'match' | 'tf' | 'ng' | 'sa' | 'talk' | 'mc' | 'lr';
 /** What you choose on the page. mc = how many questions with choices, wd = how many words. */
 export interface Ask { how: 'ai' | 'five' | 'own'; topic: string; kind: string; not: string; gp: string; level: string; words: number; gram: number; mc: number; wd: number; parts: Record<AskPart, boolean> }
-export const UNIT_PARTS: [AskPart, string][] = [['match', 'Match the words'], ['tf', 'True or false'], ['ng', 'Not given'], ['sa', 'Short answers'], ['talk', 'Talk to a partner']];
+export const UNIT_PARTS: [AskPart, string][] = [['pre', 'Before reading'], ['match', 'Match the words'], ['head', 'Headings'], ['tf', 'True or false'], ['ng', 'Not given'], ['sa', 'Short answers'], ['talk', 'Talk to a partner']];
 export const LONG_PARTS: [AskPart, string][] = [['mc', 'Multiple choice'], ['lr', 'Long answers'], ['ng', 'True, false or not given'], ['talk', 'Talk to a partner']];
 export const KINDS = ['Anything interesting', 'How people think and behave', 'Society and work today', 'History', 'Science and inventions', 'Nature and places', 'Technology', 'Culture and art'];
-export const GRAMMAR = ['Relative clauses (who, which, that, where, whose)', 'Reported speech', 'Adverbs with -ly', 'Past simple: regular and irregular verbs', 'Past continuous and past simple', 'Present perfect', 'Comparatives and superlatives', 'The passive', 'Modal verbs (must, should, can)', 'First conditional', 'Gerunds and infinitives'];
+export const GRAMMAR = ['Present simple or continuous', 'Stative verbs', 'Indirect questions', 'Present perfect or past simple', 'Relative clauses (who, which, that, where, whose)', 'Reported speech', 'Adverbs with -ly', 'Past simple: regular and irregular verbs', 'Past continuous and past simple', 'Present perfect', 'Comparatives and superlatives', 'The passive', 'Modal verbs (must, should, can)', 'First conditional', 'Gerunds and infinitives'];
 const END = 'each with the page where you found it.';
 const one = (s: string) => s.replace(/\s+/g, ' ').trim();
 const topicOf = (a: Ask): string => `${a.how === 'own' ? `The topic: ${one(a.topic)}.` : `${a.how === 'five' ? 'First give me 5 ideas for a topic, one line each, and wait. I choose one, and then you write everything.' : 'Choose the topic yourself.'} ${a.kind === KINDS[0] ? 'It can come from anywhere: how people think, society, history, science, nature, technology, culture.' : `Kind of topic: ${a.kind.toLowerCase()}.`} It is something that an adult is glad to know and wants to talk about, with a surprising idea, a true story or a useful question in it. Not a topic that everybody knows already.${one(a.not) ? `
@@ -23,6 +23,10 @@ const ADULTS = `My students are intelligent adults from many countries. The Engl
 Use real people, places, dates and numbers that you are sure about, and search the web to check them. Never invent a fact, a study or the words of a real person. When a famous story is not certain, the text says so.`;
 const TALK = `Talk to a partner
 2 questions that use the ideas of the text to talk about the learners' own opinions and experience. They have no short answer. Nothing about money, health, religion, politics or immigration.
+`;
+/** Monday: the talk is longer, and it ends with something that the learners make. */
+const TASKS = `Talk to a partner
+3 short tasks, numbered, that use the ideas of the text. The first two ask about the learners' own opinions and experience, and have no short answer. The last one has a result: they write one sentence, make a list of three things, or decide something together. Nothing about money, health, religion, politics or immigration.
 `;
 const shows = (names: (string | false)[]): string => { const l = names.filter(Boolean); return l.length ? ` In ${l.join(' and ')}, after each answer, write the sentence of the text that shows it, copied word for word, between "quotation marks".` : ''; };
 /** Wednesday: a long text, less direct questions, and words for the crossword. */
@@ -68,30 +72,34 @@ The text comes first. Write the best text that you can, as if you did not know t
 Then look at your text: where this grammar is already natural, or fits with a very small change, use it. One or two examples are enough. None is also fine. A good text without the grammar is better than a strange text with it.
 ` : ''}
 THEN, WITH THESE TITLES
-${a.parts.match ? `Match the words
+${a.parts.pre ? `Before reading
+One question about the learners' own life that gets them ready for the topic. It does not say what the text will tell them, and it is not the same as a question at the end.
+` : ''}${a.parts.match ? `Match the words
 6 words from the text, numbered 1 to 6, and their easy meanings, a to f, in another order.
+` : ''}${a.parts.head ? `Headings
+One short heading (2 to 6 words) for each paragraph, numbered, in the order of the paragraphs. Each heading fits only its own paragraph, and does not copy a phrase from it. Then one more line that begins with "Extra:", with a heading that looks possible but fits no paragraph. My website mixes them.
 ` : ''}${tf ? `${a.parts.ng ? 'True, false or not given' : 'True or false'}
-6 statements in other words than the text.
+6 statements in other words than the text, in the order of the text. About half are false. Do not use strong words like "all", "only", "always" or "never": they show that a statement is false.
 ` : ''}${a.parts.sa ? `Short answers
 4 questions with a short answer in the text.
-` : ''}${gp ? `Grammar sentences
-First one line that begins with "Task:". It says what the learners do with every sentence on paper, for example "Task: What did the person say? Write the exact words." or "Task: What does the underlined word talk about?"
-Then ${a.gram} sentences with the grammar of the week. Put [square brackets] around the words that show the grammar; on paper they are underlined. First the sentences from the text, copied word for word, with "(text)" after them. If there are fewer than ${a.gram}, add natural sentences from the everyday life of adults, with "(new)" after them.
-` : ''}${a.parts.talk ? TALK : ''}Answer key
-All the answers, with the same titles and numbers.${shows([tf && (a.parts.ng ? 'True, false or not given' : 'True or false'), a.parts.sa && 'Short answers'])}${gp ? ' In Grammar sentences, give the answer to the task for each sentence.' : ''}
+` : ''}${a.parts.talk ? TASKS : ''}${gp ? `Grammar sentences
+Up to ${a.gram} sentences of the text that show the grammar of the week, numbered, and copied word for word. Put [square brackets] around the words that show the grammar. They are not on paper: I show them on the TV later, to open the grammar lesson. So write no task, no question and no rule, and no new sentences. If the text has no natural example, leave this part out.
+` : ''}Answer key
+All the answers, with the same titles and numbers.${shows([tf && (a.parts.ng ? 'True, false or not given' : 'True or false'), a.parts.sa && 'Short answers'])}${a.parts.pre || a.parts.head || a.parts.talk || gp ? ` Write nothing here for ${[a.parts.pre && 'Before reading', a.parts.head && 'Headings', a.parts.talk && 'Talk to a partner', gp && 'Grammar sentences'].filter(Boolean).join(', ')}.` : ''}
 
 Facts to check
 Every name, date and number in the text, ${END}`;
 };
 
 // ── The answer ──────────────────────────────────────────────────────────────
-export interface Answer extends Labels { title: string; text: string; qs: { k: List; q: RQ; given: boolean }[]; task: string; facts: Fact[]; notes: string; /** Lines that have no place in the lesson. */ left: string[] }
+export interface Answer extends Labels { title: string; text: string; qs: { k: List; q: RQ; given: boolean }[]; task: string; /** The question before the text, and one heading for each paragraph. */ pre: string; heads: string[]; extra: string; facts: Fact[]; notes: string; /** Lines that have no place in the lesson. */ left: string[] }
 type Sec = 'match' | 'mc' | 'lr' | 'wd' | 'tf' | 'sa' | 'gram' | 'talk';
-type Name = Sec | 'key' | 'facts';
+type Name = Sec | 'pre' | 'head' | 'key' | 'facts';
 const NAMES: [Name, RegExp][] = [
   ['key', /^(?:the )?answer ?key|^answers$/i], ['facts', /^(?:the )?facts? to check|^fact[- ]?check(?:ing)?/i], ['match', /^match (?:the )?words?(?: (?:with|and|to)(?: (?:the|their))? meanings?)?/i], ['tf', /^true(?:,| \/|\/| or)? ?false(?:,? ?(?:\/|or) ?not given)?/i],
+  ['pre', /^before (?:you )?read(?:ing)?/i], ['head', /^(?:match the |paragraph )?headings?(?: (?:for|to|with|and) (?:the |each |your )?paragraphs?)?/i],
   ['mc', /^multiple[- ]choice(?: questions?)?/i], ['lr', /^long[- ](?:answers?|responses?)(?: questions?)?/i], ['wd', /^vocabulary(?: (?:words|list))?/i],
-  ['sa', /^short[- ]answers?(?: questions?)?/i], ['gram', /^grammar(?: sentences?)?/i], ['talk', /^talk (?:to|with) (?:a|your) partner|^discussion(?: questions?)?/i],
+  ['sa', /^short[- ]answers?(?: questions?)?/i], ['gram', /^grammar(?: sentences?)?/i], ['talk', /^talk (?:to|with) (?:a|your) partner|^discussion(?: questions?)?|^after (?:you )?read(?:ing)?/i],
 ];
 const soft = (s: string) => s.replace(/[\u200b\ufeff]/g, '').replace(/\u00a0/g, ' ').replace(/ {2,}/g, ' ').trim();
 /** Without the signs that come along with a copied chat: # and ** and > */
@@ -144,12 +152,12 @@ const withProof = (L: string[], text: string, n: number): string[] => {
 };
 
 /** The first lines of a text file say where the reading belongs. They are no part of the text. */
-export interface Labels { unit?: string; about?: string; kind?: TextKind }
+export interface Labels { unit?: string; about?: string; kind?: TextKind; /** The grammar of the week. */ gp?: string }
 export const labelsOf = (raw: string): Labels & { rest: string } => {
   const out: Labels = {}, L = raw.replace(/\r\n?/g, '\n').split('\n'); let seen = false;
   for (let i = 0; i < Math.min(L.length, 40); i++) {
-    const s = plainLine(L[i]), m = s.match(/^(UNIT|KIND|ABOUT)\s*[:：]\s*(.*)$/); if (!m) { if (seen && count(s) > 14) break; continue; }
-    seen = true; L[i] = ''; if (m[1] === 'UNIT') out.unit ??= unitLine(m[2]); else if (m[1] === 'ABOUT') out.about ??= aboutLine(m[2]) || undefined; else out.kind ??= /long|wednesday/i.test(m[2]) ? 'long' : /unit|monday|short/i.test(m[2]) ? 'unit' : undefined;
+    const s = plainLine(L[i]), m = s.match(/^(UNIT|KIND|ABOUT|GRAMMAR)\s*[:：]\s*(.*)$/); if (!m || (m[1] === 'GRAMMAR' && !seen)) { if (seen && count(s) > 14) break; continue; }
+    seen = true; L[i] = ''; if (m[1] === 'UNIT') out.unit ??= unitLine(m[2]); else if (m[1] === 'GRAMMAR') out.gp ??= soft(m[2]).slice(0, 120); else if (m[1] === 'ABOUT') out.about ??= aboutLine(m[2]) || undefined; else out.kind ??= /long|wednesday/i.test(m[2]) ? 'long' : /unit|monday|short/i.test(m[2]) ? 'unit' : undefined;
   }
   return { ...out, rest: seen ? L.join('\n') : raw };
 };
@@ -160,10 +168,13 @@ export const readAnswer = (raw: string): Answer | null => {
   const at = raw.lastIndexOf(END); if (at >= 0) raw = raw.slice(at + END.length);
   // The signs of a code block are no part of the lesson.
   const { rest, ...labels } = labelsOf(raw.replace(/^[ \t>]*(?:```|~~~)[^\n]*$/gm, '')); raw = rest;
-  const L = raw.replace(/\r\n?/g, '\n').split('\n'), head: string[] = [], none = (): Record<Sec, string[]> => ({ match: [], mc: [], lr: [], wd: [], tf: [], sa: [], gram: [], talk: [] }), part = none(), key = none(), facts: string[] = [], left: string[] = [];
-  let now: Sec | '' = '', inKey = false, inFacts = false, begun = false;
+  const L = raw.replace(/\r\n?/g, '\n').split('\n'), head: string[] = [], none = (): Record<Sec | 'pre' | 'head', string[]> => ({ pre: [], head: [], match: [], mc: [], lr: [], wd: [], tf: [], sa: [], gram: [], talk: [] }), part = none(), key = none(), facts: string[] = [], left: string[] = [];
+  let now: Sec | 'pre' | 'head' | '' = '', ask = 0, inKey = false, inFacts = false, begun = false;
   for (const x of L) {
-    let h = plainLine(x) ? nameOf(x) : null; if (h && (now === 'match' || now === 'wd') && !inKey && !inFacts && (/^(?:discussion|grammar|vocabulary|answers)$/i.test(plainLine(x).replace(NUM, '').replace(/^[-•·*]\s+/, '')) || (!!h.rest && !/^(?:the )?answer ?key/i.test(plainLine(x))))) h = null;   // a word of the text, and no title
+    let h = plainLine(x) ? nameOf(x) : null; if (h && (now === 'match' || now === 'wd' || now === 'head') && !inKey && !inFacts && (/^(?:discussion|grammar|vocabulary|answers)$/i.test(plainLine(x).replace(NUM, '').replace(/^[-•·*]\s+/, '')) || (NUM.test(plainLine(x)) && /\sheading$/.test(plainLine(x))) || (!!h.rest && !/^(?:the )?answer ?key/i.test(plainLine(x))))) h = null;   // a word of the text, and no title
+    // The question can stand before the text, where the learners need it. It is one line.
+    if (h?.k === 'pre' && !begun) { if (h.rest) part.pre.push(h.rest); ask = h.rest ? 0 : 1; continue; }
+    if (ask && !h) { if (plainLine(x)) { part.pre.push(x); ask = 0; } continue; }
     if (h) {
       begun = true; if (h.k === 'key') { inKey = true; inFacts = false; now = ''; continue; } if (h.k === 'facts') { inFacts = true; continue; }
       if (inFacts && !inKey) inFacts = false; if (!inFacts) { if (!inKey && part[h.k].length > 1) inKey = true; now = h.k; if (h.rest) (inKey ? key : part)[now].push(h.rest); continue; }
@@ -256,6 +267,16 @@ export const readAnswer = (raw: string): Answer | null => {
     // The key sometimes gives the whole sentence again before the answer.
     q.forEach((x, i) => { const s = soft(bare(mark(v[i])).replace(/^(?:answer|key)\s*:\s*/i, '')); add('gram', { t: x.t, s: s && find(s, bare(x.t)) ? soft(s.slice(find(s, bare(x.t))!.b).replace(/^[\s.!?"”:→–—-]+/, '')) : s }); });
   }
+  // ── the question before the text, and the headings. They stand in the order of the paragraphs, or with letters and a key.
+  const pre = part.pre.map(plainLine).filter(s => s && !/^[-–—_=]{3,}$/.test(s)).map(s => s.replace(NUM, '').replace(/^[-•·–*]\s+/, '')).join(' ').slice(0, 300);
+  let heads: string[] = [], extra = '';
+  {
+    const P = paras(text).length, EX = /^(?:[-•·–*]\s+)?\(?extra(?: heading)?\)?\s*[:：–—-]\s*/i, H1 = part.head.map(plainLine).filter(s => s && !/^[-–—_=]{3,}$/.test(s) && !(count(s) > 3 && /^(?:match|choose|write|there is)\b.*[.:]$/i.test(s))), tidy = (s: string) => quotes(soft(s.replace(EX, '').replace(/^[-•·–*]\s+/, '').replace(/^paragraph\s+\d+\s*[:：.)–—-]\s*/i, '').replace(NUM, '').replace(LET, '').replace(/\s*\((?:extra|paragraph \d+)\)$/i, ''))).replace(/([^.])\.$/, '$1');
+    const by = [...key.head.map(plainLine).join(' ; ').matchAll(/(?:paragraph\s*)?(\d{1,2})\s*[.):=–—→-]*\s*\(?([a-j])\)?(?=\s*(?:$|[;,.)|:–—-]|\d))/gi)], letters = H1.length > P && H1.every(s => LET.test(s)) && by.length >= P;
+    if (letters) { const at = (c: string) => H1.findIndex(s => s.match(LET)![1].toLowerCase() === c.toLowerCase()), use = Array.from({ length: P }, (_, i) => at(by.find(m => +m[1] === i + 1)?.[2] || '?')); if (use.every(i => i >= 0) && new Set(use).size === P) { heads = use.map(i => tidy(H1[i])); extra = tidy(H1.find((_, i) => !use.includes(i)) || ''); } }
+    else { const e = H1.findIndex(s => EX.test(s) || /\(extra\)$/i.test(s)), l = H1.filter((_, i) => i !== e).map(tidy).filter(Boolean); extra = e >= 0 ? tidy(H1[e]) : ''; heads = l.length === P + 1 && e < 0 ? l.slice(0, P) : l; if (l.length === P + 1 && e < 0) extra = l[P]; }
+    if (heads.length !== P || P < 3) { if (H1.length) left.push(...H1); heads = []; extra = ''; }
+  }
   items(part.talk, left).forEach(x => add('talk', { t: x.t }));
 
   // ── facts, each with its page
@@ -272,7 +293,7 @@ export const readAnswer = (raw: string): Answer | null => {
     if (!first && cells.length < 2 && !NUM.test(cells[0]) && !/^[-•·*]\s/.test(cells[0]) && (t.length > 140 || /^(?:(?:a|one|two|three|some) )?notes?\b|^please\b|^i (?:did|could|used|have|was)\b/i.test(t))) { notes.push(t); continue; }
     F.push({ t, n, u, l });
   }
-  return { ...labels, title: title.slice(0, 80), text, qs, task, facts: F.slice(0, 40), notes: notes.join(' ').slice(0, 900), left: left.filter(s => count(s) > 1) };
+  return { ...labels, title: title.slice(0, 80), text, qs, task, pre, heads, extra, facts: F.slice(0, 40), notes: notes.join(' ').slice(0, 900), left: left.filter(s => count(s) > 1) };
 };
 /** On paper: gaps when the grammar is one or two words and there is nothing to answer. */
 export const gapsFit = (qs: RQ[]): boolean => qs.length > 0 && !qs.some(q => q.s?.trim()) && qs.every(q => { const g = grammarOf(q.t); return g.length > 0 && g.every(w => count(w) < 4); });

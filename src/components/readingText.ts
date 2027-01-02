@@ -31,6 +31,7 @@ export interface ReadDoc {
   /** The grammar of the week, the task for its sentences, and on paper: gaps, or a line for the answer. gl = your grammar lesson. */
   gp: string; task: string; gap: boolean; gl: string; /** The words of the text: to find, in a crossword, or both. */ wu: WordUse; /** The squares of the crossword. Its words and definitions are the words of the lesson. */ grid: CrossDoc | null; /** Before, the crossword was a page of its own. */ cw: string; facts: Fact[]; notes: string;
   /** Only for your list: the unit and the week in it (2.2 is Unit 2, week 2), what the text is about, and the kind of text. */ unit?: string; about?: string; rk?: TextKind;
+  /** The grammar sentences are only on the TV, after the other parts: they open the grammar lesson. They are not on paper. */ gv?: 1;
 }
 /** s = the short name, for the TV. max = how many the AI writes. */
 export const PARTS: { k: Part; n: string; s: string; ins: string; max: number }[] = [
@@ -49,7 +50,7 @@ export const PARTS: { k: Part; n: string; s: string; ins: string; max: number }[
 /** The instruction of a part. Without an extra heading, it does not say that there is one. */
 export const insOf = (d: ReadDoc, p: { k: Part; ins: string }): string => p.k === 'head' && !d.extra.trim() ? 'Match a heading to each paragraph.' : p.k === 'gram' ? d.gap ? 'Write the missing words.' : taskOf(d) : p.ins;
 /** What the learners do with the grammar sentences. */
-export const taskOf = (d: ReadDoc): string => d.task.trim().replace(/\b(words?|parts?|phrases?) (?:in|between) (?:the )?(?:square )?brackets\b/gi, 'underlined $1') || (/report|indirect/i.test(d.gp) ? 'What did the person say? Write the words.' : 'Look at the underlined words. What do they tell you?');
+export const taskOf = (d: ReadDoc): string => d.task.trim().replace(/\b(words?|parts?|phrases?) (?:in|between) (?:the )?(?:square )?brackets\b/gi, 'underlined $1') || (d.gv ? 'Read these sentences from the text.' : /report|indirect/i.test(d.gp) ? 'What did the person say? Write the words.' : 'Look at the underlined words. What do they tell you?');
 export const LISTS: List[] = ['match', 'gist', 'tf', 'mc', 'sa', 'wd', 'lr', 'gram', 'talk'];
 export const TFN = ['True', 'False', 'Not given'], ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const lists = <T,>(f: (k: List) => T): Record<List, T> => Object.fromEntries(LISTS.map(k => [k, f(k)])) as Record<List, T>;
@@ -156,7 +157,9 @@ export const headList = (d: ReadDoc): { list: string[]; right: number[] } => { c
 export interface Num { k: Exclude<Part, 'pre'>; n: number; q: RQ; i: number }
 export const numbered = (d: ReadDoc): Num[] => {
   let n = 0; const out: Num[] = [];
-  for (const { k } of PARTS) { if (!d.on[k] || k === 'pre' || k === 'match' || (k === 'wd' && d.wu === 'cross')) continue; if (k === 'head') { if (count(d, 'head')) paras(d.text).forEach((_, i) => out.push({ k, n: ++n, i, q: { t: `Paragraph ${i + 1}` } })); } else d.qs[k].forEach((q, i) => { if (q.t.trim()) out.push({ k, n: ++n, i, q }); }); }
+  // Only on the TV: the grammar comes last, with its own numbers, so the numbers on paper have no hole.
+  const order = d.gv ? [...PARTS.filter(p => p.k !== 'gram'), ...PARTS.filter(p => p.k === 'gram')] : PARTS;
+  for (const { k } of order) { if (d.gv && k === 'gram') n = 0; if (!d.on[k] || k === 'pre' || k === 'match' || (k === 'wd' && d.wu === 'cross')) continue; if (k === 'head') { if (count(d, 'head')) paras(d.text).forEach((_, i) => out.push({ k, n: ++n, i, q: { t: `Paragraph ${i + 1}` } })); } else d.qs[k].forEach((q, i) => { if (q.t.trim()) out.push({ k, n: ++n, i, q }); }); }
   return out;
 };
 // ── The crossword of the lesson ─────────────────────────────────────────────
@@ -192,7 +195,7 @@ export const readRead = (x: any): ReadDoc => {
   const heads = (Array.isArray(x?.heads) ? x.heads : []).map(str), any = heads.some((h: string) => h.trim()), H = any ? sized(heads, n) : [], order = Array.isArray(x?.order) ? x.order : [];
   return { ...e, level: ['A2', 'B1', 'B2', 'C1'].includes(x?.level) ? x.level : 'B1', src: str(x?.src), text, on: Object.fromEntries(PARTS.map(p => [p.k, typeof x?.on?.[p.k] === 'boolean' ? x.on[p.k] : e.on[p.k]])) as ReadDoc['on'], pre: str(x?.pre), keys: (Array.isArray(x?.keys) ? x.keys : []).filter((w: any) => typeof w?.w === 'string').map((w: any) => ({ w: w.w, m: str(w.m) })), heads: H, extra: str(x?.extra), hk: any ? sized((Array.isArray(x?.hk) ? x.hk : []).map(str), n) : [],
     order: [...order].sort((a, b) => a - b).every((v, i) => v === i) && order.length === H.length + 1 ? order : H.length ? mixed(H.length + 1) : [], qs: lists(k => list(x?.qs?.[k], k)), more: lists(k => list(x?.more?.[k], k)),
-    gp: str(x?.gp), task: str(x?.task), gap: x?.gap === true, gl: str(x?.gl), wu: ['find', 'cross', 'both'].includes(x?.wu) ? x.wu : str(x?.cw) ? 'cross' : 'find', grid: x?.grid?.lay?.length ? { ...readCross(x.grid), ent: {} } : null, cw: str(x?.cw), notes: str(x?.notes), facts: (Array.isArray(x?.facts) ? x.facts : []).filter((f: any) => typeof f?.t === 'string').map((f: any): Fact => ({ t: f.t, n: str(f.n), u: /^https?:\/\//i.test(str(f.u)) ? f.u : '', l: str(f.l), ...(f.ok ? { ok: 1 } : {}) })), ...placeOf(x) };
+    gp: str(x?.gp), task: str(x?.task), gap: x?.gap === true, gl: str(x?.gl), wu: ['find', 'cross', 'both'].includes(x?.wu) ? x.wu : str(x?.cw) ? 'cross' : 'find', grid: x?.grid?.lay?.length ? { ...readCross(x.grid), ent: {} } : null, cw: str(x?.cw), notes: str(x?.notes), facts: (Array.isArray(x?.facts) ? x.facts : []).filter((f: any) => typeof f?.t === 'string').map((f: any): Fact => ({ t: f.t, n: str(f.n), u: /^https?:\/\//i.test(str(f.u)) ? f.u : '', l: str(f.l), ...(f.ok ? { ok: 1 } : {}) })), ...placeOf(x), ...(x?.gv === 1 ? { gv: 1 as const } : {}) };
 };
 /** Where a reading stands in your list. */
 const placeOf = (x: any): Pick<ReadDoc, 'unit' | 'about' | 'rk'> => ({ ...(unitOf(x?.unit)[0] ? { unit: String(x.unit) } : {}), ...(str(x?.about).trim() ? { about: str(x.about).slice(0, ABOUT_MAX) } : {}), ...(x?.rk === 'unit' || x?.rk === 'long' ? { rk: x.rk } : {}) });
@@ -414,6 +417,8 @@ export const applyProof = (d: ReadDoc, items: Seek[], got: Found[]): ReadDoc => 
   });
   return r;
 };
+/** One heading for each paragraph, and one extra. Nothing happens when the number is wrong. */
+export const withHeads = (d: ReadDoc, heads: string[], extra: string): ReadDoc => heads.length < 3 || heads.length !== paras(d.text).length ? d : { ...d, on: { ...d.on, head: true }, heads: heads.map(h => h.slice(0, 80)), extra: extra.slice(0, 80), hk: heads.map(() => ''), order: mixed(heads.length + 1) };
 /** A lesson from your own text and questions. n = the number in your file. */
 export const ownLesson = (d: ReadDoc, text: string, qs: { k: List; q: RQ; given: boolean }[]): ReadDoc => {
   const r: ReadDoc = { ...emptyRead(), ...placeOf(d), level: d.level, src: d.src, text }; if (!qs.length) return r;
